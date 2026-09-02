@@ -310,6 +310,8 @@ interface DataSourceInterface
 
 **Criterio de aceptación:** `php artisan sources:refresh` ejecutado manualmente actualiza `data_snapshots`, el botón "Actualizar" del dashboard (componente Livewire) dispara el mismo flujo desde la UI sin recarga de página, muestra estado de carga mientras los jobs corren, y una fuente fallando no impide que las otras se actualicen ni tumba el componente.
 
+**Estado (2026-09-02): completada**, salvo el punto 4 (endpoint `GET /api/data`), omitido por no haber necesidad confirmada de consumo externo — se retoma si surge ese requisito. Implementado: `RefreshDataSourceJob` (con try/catch propio como defensa adicional si un Service viola el contrato y lanza excepción, evitando que un job roto afecte a los demás en cola), `php artisan sources:refresh` con `--from`/`--to`, y `App\Livewire\Dashboard\RefreshButton` (despacha jobs, expone `$refreshing`, hace polling condicional vía `wire:poll` solo mientras hay refresh en curso, y emite el evento `data-refreshed` al terminar). Rango de fechas por defecto centralizado en `DataSourceRegistry::defaultDateRange()` (últimos 3 años) para que las vistas de Fase 6 filtren client-side sobre el payload ya cacheado. Cubierto con tests en `tests/Feature/Jobs`, `tests/Feature/Console` y `tests/Feature/Livewire` (job persiste `ok`/`error` correctamente y no tumba el flujo si una fuente falla; comando despacha solo fuentes activas; componente Livewire completa su ciclo refresh → checkStatus → evento).
+
 **Skills/herramientas Claude Code:** `laravel-architecture-senior`, `laravel-security-owasp` (autenticación en rutas), `engineering:debug` si aparecen problemas de colas/concurrencia con Livewire.
 
 ---
@@ -324,6 +326,14 @@ interface DataSourceInterface
 6. HTTPS obligatorio en producción (`APP_URL` con `https://`, forzar redirect en `AppServiceProvider` si el hosting no lo hace a nivel de servidor).
 
 **Criterio de aceptación:** acceder al dashboard sin sesión iniciada redirige a login; intentar `POST /api/refresh` sin autenticar devuelve 401/419; logs no contienen tokens en texto plano.
+
+**Estado (2026-09-02): completada, con el punto 5 adaptado** — no existe `POST /api/refresh` (se omitió en Fase 3 por no haber necesidad de consumo externo confirmada; Livewire es la capa de interacción), así que el rate limiting se aplica directamente en `App\Livewire\Dashboard\RefreshButton::refresh()` vía `Illuminate\Support\Facades\RateLimiter` (1 refresh manual cada 300s por usuario/IP, con `$throttleMessage` expuesto a la vista si se excede) en vez de middleware `throttle` sobre una ruta. Implementado además:
+- `App\Support\SecretMasker`: enmascara el webhook de Bitrix24 y el token de Facebook Ads (`Str::mask($secret, '*', 4)`) en cualquier mensaje antes de loguearse o guardarse como `error_message`, evitando que una excepción de conexión (que suele incluir la URL completa, y con ella el token de Bitrix24 embebido) filtre credenciales en logs o en la UI.
+- Canal de log dedicado `sources` (`config/logging.php`, driver `daily`, 14 días) usado por los 3 Services y por `RefreshDataSourceJob`, separado del log general de Laravel.
+- `AppServiceProvider::configureDefaults()` fuerza `URL::forceScheme('https')` cuando `app()->isProduction()`.
+- `.env` ya estaba en `.gitignore`; credenciales ya vía `env()` en `config/services.php` y `config/sources.php` desde su creación en Fases 0-2.
+- Auth obligatoria en `/dashboard` ya cubierta por el starter kit (test `tests/Feature/DashboardTest.php`, heredado, verifica el redirect a login).
+Cubierto con tests en `tests/Feature/Support/SecretMaskerTest.php` (enmascarado correcto) y `tests/Feature/Livewire/RefreshButtonTest.php` (throttle bloquea el segundo clic dentro de la ventana, sin despachar jobs nuevos).
 
 **Skills/herramientas Claude Code:** `laravel-security-owasp` (obligatorio para esta fase completa).
 

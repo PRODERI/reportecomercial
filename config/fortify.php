@@ -161,7 +161,9 @@ return [
     */
 
     'features' => [
-        Features::registration(),
+        // Registro público deshabilitado: los usuarios solo se crean desde
+        // el panel de administración (solo rol "admin", ver
+        // App\Livewire\Dashboard\Users\Index), nunca vía /register.
         Features::resetPasswords(),
         Features::emailVerification(),
         Features::twoFactorAuthentication([

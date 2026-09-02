@@ -11,24 +11,51 @@
             </flux:sidebar.header>
 
             <flux:sidebar.nav>
-                <flux:sidebar.group :heading="__('Platform')" class="grid">
-                    <flux:sidebar.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>
-                        {{ __('Dashboard') }}
-                    </flux:sidebar.item>
-                </flux:sidebar.group>
+                <flux:sidebar.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>
+                    {{ __('Inicio') }}
+                </flux:sidebar.item>
+
+                {{-- Grupos de reportes por fuente de datos: cada uno solo aparece si la
+                     fuente está activa en config/sources.php (env SOURCE_*_ENABLED). --}}
+                @if (config('sources.facebook_ads.enabled'))
+                    <flux:sidebar.group :heading="__('Facebook')" class="grid">
+                        <flux:sidebar.item :href="route('facebook.resumen')" :current="request()->routeIs('facebook.resumen')" wire:navigate>
+                            {{ __('Resumen') }}
+                        </flux:sidebar.item>
+                        <flux:sidebar.item :href="route('facebook.detalle')" :current="request()->routeIs('facebook.detalle')" wire:navigate>
+                            {{ __('Detalle') }}
+                        </flux:sidebar.item>
+                        <flux:sidebar.item :href="route('facebook.pagina')" :current="request()->routeIs('facebook.pagina')" wire:navigate>
+                            {{ __('Página (orgánico)') }}
+                        </flux:sidebar.item>
+                    </flux:sidebar.group>
+                @endif
+
+                @if (config('sources.ga4.enabled'))
+                    <flux:sidebar.group :heading="__('Google Analytics')" class="grid">
+                        <flux:sidebar.item :href="route('ga4.resumen')" :current="request()->routeIs('ga4.resumen')" wire:navigate>
+                            {{ __('Resumen') }}
+                        </flux:sidebar.item>
+                        <flux:sidebar.item :href="route('ga4.top-paginas')" :current="request()->routeIs('ga4.top-paginas')" wire:navigate>
+                            {{ __('Top Páginas') }}
+                        </flux:sidebar.item>
+                    </flux:sidebar.group>
+                @endif
+
+                @if (config('sources.bitrix24.enabled'))
+                    <flux:sidebar.group :heading="__('Ventas')" class="grid">
+                        <flux:sidebar.item :href="route('ventas.rendimiento-comercial')" :current="request()->routeIs('ventas.rendimiento-comercial')" wire:navigate>
+                            {{ __('Rendimiento Comercial') }}
+                        </flux:sidebar.item>
+                    </flux:sidebar.group>
+                @endif
             </flux:sidebar.nav>
 
             <flux:spacer />
 
-            <flux:sidebar.nav>
-                <flux:sidebar.item icon="folder-git-2" href="https://github.com/laravel/livewire-starter-kit" target="_blank">
-                    {{ __('Repository') }}
-                </flux:sidebar.item>
-
-                <flux:sidebar.item icon="book-open-text" href="https://laravel.com/docs/starter-kits#livewire" target="_blank">
-                    {{ __('Documentation') }}
-                </flux:sidebar.item>
-            </flux:sidebar.nav>
+            <div class="px-2 pb-2">
+                <livewire:dashboard.refresh-button />
+            </div>
 
             <x-desktop-user-menu class="hidden lg:block" :name="auth()->user()->name" />
         </flux:sidebar>

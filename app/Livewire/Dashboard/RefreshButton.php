@@ -5,6 +5,7 @@ namespace App\Livewire\Dashboard;
 use App\Jobs\RefreshDataSourceJob;
 use App\Models\DataSnapshot;
 use App\Support\DataSourceRegistry;
+use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Component;
 
 /**
@@ -17,16 +18,46 @@ use Livewire\Component;
  * `wire:poll` que llama a `checkStatus()`; al desaparecer ese elemento
  * (cuando `$refreshing` vuelve a false) Livewire deja de hacer polling,
  * evitando peticiones infinitas.
+ *
+ * Rate limiting (Fase 4, adaptado): como no existe un endpoint HTTP
+ * `/api/refresh` (Livewire es la capa de interacción, sin API intermedia),
+ * el throttle se aplica aquí directamente por usuario, no vía middleware
+ * `throttle` de una ruta — mismo objetivo: evitar agotar las cuotas de las
+ * APIs externas si alguien queda haciendo clic repetido en el botón.
  */
 class RefreshButton extends Component
 {
+    /** Máximo de refrescos manuales permitidos por usuario en la ventana de DECAY_SECONDS. */
+    private const MAX_ATTEMPTS = 1;
+
+    private const DECAY_SECONDS = 300;
+
     public bool $refreshing = false;
 
     public ?string $startedAt = null;
 
-    /** Despacha un job por cada fuente activa y arranca el polling de estado. */
+    public string $throttleMessage = '';
+
+    /**
+     * Despacha un job por cada fuente activa y arranca el polling de
+     * estado. Antes de despachar, aplica el rate limit por usuario: si se
+     * excede, no despacha nada y expone `$throttleMessage` para la vista.
+     */
     public function refresh(DataSourceRegistry $registry): void
     {
+        $this->throttleMessage = '';
+
+        $key = $this->rateLimiterKey();
+
+        if (RateLimiter::tooManyAttempts($key, self::MAX_ATTEMPTS)) {
+            $seconds = RateLimiter::availableIn($key);
+            $this->throttleMessage = "Ya se actualizaron los datos recientemente. Intenta de nuevo en {$seconds}s.";
+
+            return;
+        }
+
+        RateLimiter::hit($key, self::DECAY_SECONDS);
+
         [$from, $to] = DataSourceRegistry::defaultDateRange();
 
         $sources = $registry->getActiveSources();
@@ -40,6 +71,11 @@ class RefreshButton extends Component
         // consulta de checkStatus() coincida con el formato de `created_at`
         // en SQLite (toIso8601String() usa "T" y rompería el orden lexicográfico).
         $this->startedAt = now()->format('Y-m-d H:i:s');
+    }
+
+    private function rateLimiterKey(): string
+    {
+        return 'sources-refresh:'.(auth()->id() ?? request()->ip());
     }
 
     /**

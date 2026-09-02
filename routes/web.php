@@ -1,11 +1,27 @@
 <?php
 
+use App\Livewire\Dashboard\Facebook\Detalle as FacebookDetalle;
+use App\Livewire\Dashboard\Facebook\Pagina as FacebookPagina;
+use App\Livewire\Dashboard\Facebook\Resumen as FacebookResumen;
+use App\Livewire\Dashboard\Ga4\Resumen as Ga4Resumen;
+use App\Livewire\Dashboard\Ga4\TopPaginas;
+use App\Livewire\Dashboard\Landing;
+use App\Livewire\Dashboard\Ventas\RendimientoComercial;
 use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'welcome')->name('home');
 
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::view('dashboard', 'dashboard')->name('dashboard');
+    Route::get('dashboard', Landing::class)->name('dashboard');
+
+    Route::get('facebook/resumen', FacebookResumen::class)->name('facebook.resumen');
+    Route::get('facebook/detalle', FacebookDetalle::class)->name('facebook.detalle');
+    Route::get('facebook/pagina', FacebookPagina::class)->name('facebook.pagina');
+
+    Route::get('ga4/resumen', Ga4Resumen::class)->name('ga4.resumen');
+    Route::get('ga4/top-paginas', TopPaginas::class)->name('ga4.top-paginas');
+
+    Route::get('ventas/rendimiento-comercial', RendimientoComercial::class)->name('ventas.rendimiento-comercial');
 });
 
 require __DIR__.'/settings.php';

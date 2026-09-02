@@ -3,6 +3,7 @@
 namespace App\Services\DataSources;
 
 use App\Contracts\DataSourceInterface;
+use App\Support\SecretMasker;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -90,13 +91,14 @@ class FacebookAdsService implements DataSourceInterface
                 ],
             ]);
         } catch (Throwable $e) {
-            Log::error('FacebookAdsService::extract falló', ['message' => $e->getMessage()]);
+            $message = SecretMasker::mask($e->getMessage());
+            Log::channel('sources')->error('FacebookAdsService::extract falló', ['message' => $message]);
 
             return array_merge($base, [
                 'status' => 'error',
                 'error_message' => $this->isOAuthError($e)
                     ? 'El token de Facebook Ads expiró o es inválido. Genera un nuevo System User token.'
-                    : $e->getMessage(),
+                    : $message,
                 'data' => [],
             ]);
         }

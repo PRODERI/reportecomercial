@@ -19,4 +19,8 @@
     @if ($refreshing)
         <div wire:poll.2s="checkStatus" class="hidden" aria-hidden="true"></div>
     @endif
+
+    @if ($throttleMessage !== '')
+        <p class="mt-1 text-xs text-amber-700">{{ $throttleMessage }}</p>
+    @endif
 </div>

@@ -65,6 +65,18 @@ return [
             'replace_placeholders' => true,
         ],
 
+        // Canal dedicado a los conectores de fuentes de datos (Bitrix24,
+        // GA4, Facebook Ads) y sus Jobs, separado del log general para
+        // facilitar el diagnóstico de fallos de integración. Los mensajes
+        // pasan siempre por App\Support\SecretMasker antes de loguearse.
+        'sources' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/sources.log'),
+            'level' => env('LOG_LEVEL', 'debug'),
+            'max_files' => env('LOG_DAILY_DAYS', 14),
+            'replace_placeholders' => true,
+        ],
+
         'daily' => [
             'driver' => 'daily',
             'path' => storage_path('logs/laravel.log'),

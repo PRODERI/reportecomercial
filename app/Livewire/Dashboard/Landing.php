@@ -1,0 +1,48 @@
+<?php
+
+namespace App\Livewire\Dashboard;
+
+use App\Models\DataSnapshot;
+use App\Support\DataSourceRegistry;
+use Livewire\Attributes\Layout;
+use Livewire\Component;
+
+/**
+ * Página de inicio del dashboard ('/dashboard'). Muestra una tarjeta por
+ * cada fuente activa con el estado de su último snapshot (ok/error/sin
+ * datos aún) y un enlace a su vista principal, para que el usuario vea de
+ * un vistazo si todo está actualizado antes de entrar al detalle.
+ */
+#[Layout('layouts.app')]
+class Landing extends Component
+{
+    /** @var array<int, array{source: string, label: string, route: string, snapshot: ?DataSnapshot}> */
+    public array $fuentes = [];
+
+    public function mount(DataSourceRegistry $registry): void
+    {
+        $labels = [
+            'bitrix24' => ['label' => 'Ventas (Bitrix24)', 'route' => 'ventas.rendimiento-comercial'],
+            'ga4' => ['label' => 'Google Analytics', 'route' => 'ga4.resumen'],
+            'facebook_ads' => ['label' => 'Facebook', 'route' => 'facebook.resumen'],
+        ];
+
+        $this->fuentes = $registry->getActiveSources()
+            ->map(function ($source) use ($labels) {
+                $name = $source->sourceName();
+
+                return [
+                    'source' => $name,
+                    'label' => $labels[$name]['label'] ?? $name,
+                    'route' => $labels[$name]['route'] ?? 'dashboard',
+                    'snapshot' => DataSnapshot::latestForSource($name)->first(),
+                ];
+            })
+            ->all();
+    }
+
+    public function render()
+    {
+        return view('livewire.dashboard.landing');
+    }
+}

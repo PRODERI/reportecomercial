@@ -40,7 +40,7 @@ it('extracts and normalizes ga4 data into the common schema', function () {
     expect($result['status'])->toBe('ok');
     expect($result['error_message'])->toBeNull();
     expect($result['data']['resumen']['sessions'])->toBe(100.0);
-    expect($result['data'])->toHaveKeys(['resumen', 'por_canal', 'por_origen', 'por_dia']);
+    expect($result['data'])->toHaveKeys(['resumen', 'por_canal', 'por_origen', 'por_dia', 'por_pagina']);
 });
 
 it('returns a controlled error status when the network call fails', function () {

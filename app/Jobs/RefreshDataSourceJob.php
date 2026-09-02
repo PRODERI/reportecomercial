@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\DataSnapshot;
 use App\Support\DataSourceRegistry;
+use App\Support\SecretMasker;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -42,7 +43,7 @@ class RefreshDataSourceJob implements ShouldQueue
         $dataSource = $registry->getSource($this->source);
 
         if ($dataSource === null) {
-            Log::warning("RefreshDataSourceJob: fuente '{$this->source}' no está activa o no existe en config/sources.php.");
+            Log::channel('sources')->warning("RefreshDataSourceJob: fuente '{$this->source}' no está activa o no existe en config/sources.php.");
 
             return;
         }
@@ -50,15 +51,17 @@ class RefreshDataSourceJob implements ShouldQueue
         try {
             $result = $dataSource->extract($this->startDate, $this->endDate);
         } catch (Throwable $e) {
-            Log::error("RefreshDataSourceJob: extract() de '{$this->source}' lanzó una excepción no controlada.", [
-                'message' => $e->getMessage(),
+            $message = SecretMasker::mask($e->getMessage());
+
+            Log::channel('sources')->error("RefreshDataSourceJob: extract() de '{$this->source}' lanzó una excepción no controlada.", [
+                'message' => $message,
             ]);
 
             $result = [
                 'source' => $this->source,
                 'extracted_at' => now()->toIso8601String(),
                 'status' => 'error',
-                'error_message' => $e->getMessage(),
+                'error_message' => $message,
                 'data' => [],
             ];
         }

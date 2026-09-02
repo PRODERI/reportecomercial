@@ -3,6 +3,7 @@
 namespace App\Services\DataSources;
 
 use App\Contracts\DataSourceInterface;
+use App\Support\SecretMasker;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -90,11 +91,12 @@ class Bitrix24Service implements DataSourceInterface
                 ],
             ]);
         } catch (Throwable $e) {
-            Log::error('Bitrix24Service::extract falló', ['message' => $e->getMessage()]);
+            $message = SecretMasker::mask($e->getMessage());
+            Log::channel('sources')->error('Bitrix24Service::extract falló', ['message' => $message]);
 
             return array_merge($base, [
                 'status' => 'error',
-                'error_message' => $e->getMessage(),
+                'error_message' => $message,
                 'data' => [],
             ]);
         }

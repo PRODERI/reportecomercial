@@ -3,6 +3,7 @@
 namespace App\Services\DataSources;
 
 use App\Contracts\DataSourceInterface;
+use App\Support\SecretMasker;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -49,11 +50,14 @@ class GoogleAnalyticsService implements DataSourceInterface
     }
 
     /**
-     * Extrae 4 vistas del mismo rango (totales, por canal, por origen/medio
-     * y por día) usando las métricas/dimensiones base definidas en
-     * CLAUDE.md sección 1.2, y las normaliza al esquema común. Nunca deja
-     * escapar una excepción: cualquier fallo de auth o de la API se refleja
-     * como `status: 'error'`.
+     * Extrae 5 vistas del mismo rango (totales, por canal, por origen/medio,
+     * por día y por página) usando las métricas/dimensiones base definidas
+     * en CLAUDE.md sección 1.2, y las normaliza al esquema común. `por_pagina`
+     * (dimensión `pagePath`, métrica `screenPageViews`) no estaba en la
+     * lista original de dimensiones base, pero es necesaria para alimentar
+     * la vista "Top Páginas" (ver `Ga4/TopPaginas.php`). Nunca deja escapar
+     * una excepción: cualquier fallo de auth o de la API se refleja como
+     * `status: 'error'`.
      */
     public function extract(string $startDate, string $endDate): array
     {
@@ -79,6 +83,7 @@ class GoogleAnalyticsService implements DataSourceInterface
             $porCanal = $this->runReport($token, $startDate, $endDate, ['sessionDefaultChannelGroup'], $metrics);
             $porOrigen = $this->runReport($token, $startDate, $endDate, ['sessionSourceMedium'], $metrics);
             $porDia = $this->runReport($token, $startDate, $endDate, ['date'], $metrics);
+            $porPagina = $this->runReport($token, $startDate, $endDate, ['pagePath'], ['screenPageViews']);
 
             return array_merge($base, [
                 'status' => 'ok',
@@ -88,14 +93,20 @@ class GoogleAnalyticsService implements DataSourceInterface
                     'por_canal' => $porCanal,
                     'por_origen' => $porOrigen,
                     'por_dia' => $porDia,
+                    'por_pagina' => collect($porPagina)
+                        ->sortByDesc('screenPageViews')
+                        ->values()
+                        ->take(20)
+                        ->all(),
                 ],
             ]);
         } catch (Throwable $e) {
-            Log::error('GoogleAnalyticsService::extract falló', ['message' => $e->getMessage()]);
+            $message = SecretMasker::mask($e->getMessage());
+            Log::channel('sources')->error('GoogleAnalyticsService::extract falló', ['message' => $message]);
 
             return array_merge($base, [
                 'status' => 'error',
-                'error_message' => $e->getMessage(),
+                'error_message' => $message,
                 'data' => [],
             ]);
         }
