@@ -81,17 +81,23 @@ class Bitrix24Service implements DataSourceInterface
                         'vendedor_id' => $d['ASSIGNED_BY_ID'] ?? null,
                         'valor' => (float) ($d['OPPORTUNITY'] ?? 0),
                         'moneda' => $d['CURRENCY_ID'] ?? null,
-                        // Bitrix24 devuelve DATE_CREATE/CLOSEDATE como ISO8601
-                        // completo con la zona horaria del servidor donde corre la
-                        // cuenta (ej. "2025-05-27T03:00:00+03:00" — no es UTC, es
-                        // la zona configurada en el portal). Truncar el string a lo
-                        // bruto daría la fecha vista DESDE esa zona, no desde
-                        // Bogotá: un cierre a las 02:00 en +03:00 ya es el día
-                        // anterior en America/Bogota (UTC-05:00, 8h de diferencia).
-                        // Por eso se convierte explícitamente antes de quedarse solo
-                        // con la fecha.
-                        'fecha_creacion' => $this->normalizeDate($d['DATE_CREATE'] ?? null),
-                        'fecha_cierre' => $this->normalizeDate($d['CLOSEDATE'] ?? null),
+                        // DATE_CREATE SÍ es un timestamp real (hora variable según
+                        // cuándo se creó el registro) — se convierte de la zona del
+                        // servidor del portal a America/Bogota antes de quedarse
+                        // solo con la fecha, para no perder/ganar un día.
+                        'fecha_creacion' => $this->normalizeTimestamp($d['DATE_CREATE'] ?? null),
+                        // CLOSEDATE, en cambio, es un campo de SOLO FECHA — Bitrix24
+                        // siempre lo serializa como "03:00:00+03:00" (= medianoche
+                        // UTC) sin importar el día real, confirmado contra la cuenta
+                        // real (15 negociaciones distintas, misma hora exacta en
+                        // todas). Convertir esa hora placeholder a America/Bogota
+                        // resta un día a TODOS los cierres por igual (medianoche UTC
+                        // cae a las 19:00 del día anterior en UTC-05:00) — un bug
+                        // real que se detectó porque aparecían ventas en domingo en
+                        // una empresa que opera lunes a viernes. Por eso aquí NO se
+                        // convierte zona horaria: se toma la fecha tal cual la
+                        // capturó el vendedor en Bitrix24.
+                        'fecha_cierre' => $this->normalizeDateOnly($d['CLOSEDATE'] ?? null),
                         'origen_id' => $d['SOURCE_ID'] ?? null,
                     ])->values()->all(),
                     'productos_vendidos' => $productRows,
@@ -217,18 +223,31 @@ class Bitrix24Service implements DataSourceInterface
     }
 
     /**
-     * Convierte un timestamp ISO8601 de Bitrix24 (en la zona horaria del
-     * servidor del portal) a la fecha en America/Bogota, y se queda solo
-     * con "YYYY-MM-DD" — el negocio opera en hora Colombia, así que todo
-     * el dashboard (KPIs, agrupaciones por día/mes) debe basarse en esa
-     * fecha, no en la del servidor de Bitrix24.
+     * Para timestamps REALES de Bitrix24 (ej. DATE_CREATE, cuya hora varía
+     * según cuándo se creó el registro): convierte de la zona horaria del
+     * servidor del portal a America/Bogota y se queda con "YYYY-MM-DD" —
+     * el negocio opera en hora Colombia, así que la fecha de un evento
+     * debe calcularse desde esa zona, no desde la del servidor de Bitrix24.
      */
-    private function normalizeDate(?string $raw): ?string
+    private function normalizeTimestamp(?string $raw): ?string
     {
         if ($raw === null) {
             return null;
         }
 
         return Carbon::parse($raw)->setTimezone('America/Bogota')->toDateString();
+    }
+
+    /**
+     * Para campos de Bitrix24 que son SOLO FECHA sin hora real (ej.
+     * CLOSEDATE — ver comentario en el mapeo de negociaciones_ganadas):
+     * NO se convierte zona horaria, solo se toman los primeros 10
+     * caracteres tal cual. Convertir la hora placeholder (siempre
+     * "03:00:00+03:00" = medianoche UTC) desplazaría la fecha un día para
+     * todos los registros por igual.
+     */
+    private function normalizeDateOnly(?string $raw): ?string
+    {
+        return $raw === null ? null : substr($raw, 0, 10);
     }
 }

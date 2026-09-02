@@ -43,24 +43,25 @@ it('extracts and normalizes bitrix24 data into the common schema', function () {
     expect($result['error_message'])->toBeNull();
     expect($result['data']['vendedores'][0]['nombre'])->toBe('Daniel Arroyo');
     expect($result['data']['negociaciones_ganadas'][0]['valor'])->toBe(500000.0);
-    // "2026-01-01T03:00:00+03:00" (00:00 UTC) es 19:00 del día ANTERIOR en
-    // America/Bogota (UTC-05:00) — demuestra la conversión de zona horaria,
-    // no un simple recorte del string.
+    // DATE_CREATE es un timestamp real: "2026-01-01T03:00:00+03:00" (00:00
+    // UTC) es 19:00 del día ANTERIOR en America/Bogota (UTC-05:00) —
+    // demuestra la conversión de zona horaria, no un simple recorte del string.
     expect($result['data']['negociaciones_ganadas'][0]['fecha_creacion'])->toBe('2025-12-31');
+    // CLOSEDATE, en cambio, es solo fecha (ver test de abajo) — se toma tal
+    // cual, sin conversión de zona horaria.
     expect($result['data']['negociaciones_ganadas'][0]['fecha_cierre'])->toBe('2026-01-15');
     expect($result['data']['productos_vendidos'][0]['producto'])->toBe('Membresía');
     expect($result['data']['origenes'][0]['nombre'])->toBe('Página Web');
 });
 
-it('converts Bitrix24 timestamps from the portal server timezone to America/Bogota, shifting the calendar day when needed', function () {
+it('converts DATE_CREATE (a real timestamp) from the portal server timezone to America/Bogota, shifting the calendar day when needed', function () {
     Http::fake([
         '*user.get*' => Http::response(['result' => []]),
-        // 02:00 en +03:00 (zona del servidor del portal, ver CLAUDE.md) es
-        // 18:00 del día ANTERIOR en America/Bogota (UTC-05:00, 8h de
-        // diferencia) — si solo se truncara el string sin convertir zona
-        // horaria, esto se leería incorrectamente como el día 15.
+        // 23:00 en +03:00 (zona del servidor del portal) es 15:00 del MISMO
+        // día en America/Bogota (UTC-05:00, 8h de diferencia) — no cruza
+        // medianoche en este caso; el siguiente test cubre un caso que sí cruza.
         '*crm.deal.list*' => Http::response(['result' => [
-            ['ID' => '200', 'TITLE' => 'Deal 2', 'ASSIGNED_BY_ID' => '1', 'OPPORTUNITY' => '100', 'CURRENCY_ID' => 'COP', 'DATE_CREATE' => '2026-01-10T23:00:00+03:00', 'CLOSEDATE' => '2026-01-15T02:00:00+03:00', 'SOURCE_ID' => 'WEB'],
+            ['ID' => '200', 'TITLE' => 'Deal 2', 'ASSIGNED_BY_ID' => '1', 'OPPORTUNITY' => '100', 'CURRENCY_ID' => 'COP', 'DATE_CREATE' => '2026-01-10T23:00:00+03:00', 'CLOSEDATE' => '2026-01-15T03:00:00+03:00', 'SOURCE_ID' => 'WEB'],
         ], 'next' => null]),
         '*batch.json*' => Http::response(['result' => ['result' => []]]),
         '*crm.status.list*' => Http::response(['result' => []]),
@@ -68,8 +69,27 @@ it('converts Bitrix24 timestamps from the portal server timezone to America/Bogo
 
     $result = (new Bitrix24Service)->extract('2026-01-01', '2026-01-31');
 
-    expect($result['data']['negociaciones_ganadas'][0]['fecha_cierre'])->toBe('2026-01-14');
     expect($result['data']['negociaciones_ganadas'][0]['fecha_creacion'])->toBe('2026-01-10');
+});
+
+it('never converts CLOSEDATE timezone — it is a date-only field always serialized by Bitrix24 as "03:00:00+03:00" (midnight UTC), and converting it would shift every single close date back one day', function () {
+    Http::fake([
+        '*user.get*' => Http::response(['result' => []]),
+        // Confirmado en vivo contra la cuenta real: TODAS las negociaciones
+        // ganadas devuelven CLOSEDATE con exactamente esta hora, sin importar
+        // el día. Si se convirtiera a America/Bogota (medianoche UTC → 19:00
+        // del día anterior en UTC-05:00), un cierre real de lunes aparecería
+        // como domingo en el dashboard — el bug que reportó el usuario.
+        '*crm.deal.list*' => Http::response(['result' => [
+            ['ID' => '300', 'ASSIGNED_BY_ID' => '1', 'OPPORTUNITY' => '100', 'DATE_CREATE' => '2026-08-10T03:00:00+03:00', 'CLOSEDATE' => '2026-08-10T03:00:00+03:00', 'SOURCE_ID' => 'WEB'],
+        ], 'next' => null]),
+        '*batch.json*' => Http::response(['result' => ['result' => []]]),
+        '*crm.status.list*' => Http::response(['result' => []]),
+    ]);
+
+    $result = (new Bitrix24Service)->extract('2026-01-01', '2026-12-31');
+
+    expect($result['data']['negociaciones_ganadas'][0]['fecha_cierre'])->toBe('2026-08-10');
 });
 
 it('returns a controlled error status when the network call fails', function () {

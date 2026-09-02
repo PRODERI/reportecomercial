@@ -152,7 +152,7 @@
                 <canvas id="ventas-mensual-chart"></canvas>
             </div>
             <flux:text class="mt-2 text-xs text-zinc-500">
-                Compara el ingreso de cada mes (todo el histórico disponible) contra la meta mensual configurada, para detectar de un vistazo qué meses estuvieron por encima o por debajo de lo esperado. No se filtra por el rango Desde/Hasta.
+                Compara el ingreso de cada mes del año en curso contra la meta mensual configurada, para detectar de un vistazo qué meses estuvieron por encima o por debajo de lo esperado. No cambia con el filtro Desde/Hasta.
             </flux:text>
         </div>
 
@@ -223,12 +223,12 @@
         <div class="grid gap-4 lg:grid-cols-2">
             <div class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-700">
                 <flux:heading size="lg">Ventas por origen</flux:heading>
-                <div wire:ignore class="mt-4 h-72"><canvas id="ventas-origen-chart"></canvas></div>
+                <div wire:ignore id="ventas-origen-chart-wrap" class="mt-4"><canvas id="ventas-origen-chart"></canvas></div>
                 <flux:text class="mt-2 text-xs text-zinc-500">Útil para saber en qué canal de captación invertir más, según de dónde vienen las ventas que sí se cierran.</flux:text>
             </div>
             <div class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-700">
                 <flux:heading size="lg">Productos más vendidos</flux:heading>
-                <div wire:ignore class="mt-4 h-72"><canvas id="ventas-productos-chart"></canvas></div>
+                <div wire:ignore id="ventas-productos-chart-wrap" class="mt-4"><canvas id="ventas-productos-chart"></canvas></div>
                 <flux:text class="mt-2 text-xs text-zinc-500">Qué productos o servicios se vendieron más en el rango seleccionado, por cantidad de unidades.</flux:text>
             </div>
         </div>
@@ -238,7 +238,7 @@
             <flux:text class="text-sm text-blue-600">Proyección de cierre de año: ${{ number_format($this->proyeccionCierreAno['cierre_ano'], 0, ',', '.') }}</flux:text>
             <div wire:ignore class="mt-4 h-64"><canvas id="ventas-proyeccion-chart"></canvas></div>
             <flux:text class="mt-2 text-xs text-zinc-500">
-                Línea sólida = ingreso real ya cerrado. Línea punteada = proyección hasta diciembre, extendiendo la tendencia de los meses con datos (regresión lineal simple). La banda alrededor de la proyección es el margen de error esperado — se ensancha entre más lejos proyecta, porque hay más incertidumbre. No considera estacionalidad ni campañas puntuales — úsala como referencia de hacia dónde va el año, no como cifra exacta.
+                Línea sólida = ingreso real ya cerrado en lo que va del año. Línea punteada = proyección hasta diciembre, extendiendo esa tendencia (regresión lineal simple). La banda alrededor de la proyección es el margen de error esperado — se ensancha entre más lejos proyecta, porque hay más incertidumbre. No considera estacionalidad ni campañas puntuales — úsala como referencia de hacia dónde va el año, no como cifra exacta. No cambia con el filtro Desde/Hasta.
             </flux:text>
         </div>
     @endif
@@ -321,6 +321,24 @@
             options: { responsive: true, maintainAspectRatio: false },
         });
 
+        // Barras horizontales con muchas categorías necesitan alto dinámico
+        // (si no, las barras quedan muy delgadas y las etiquetas se
+        // superponen entre filas) y margen extra a la derecha (si no, la
+        // etiqueta de la barra más larga se corta contra el borde del canvas).
+        const horizontalBarOptions = (maxValor) => ({
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            layout: { padding: { right: 60 } },
+            scales: { x: { suggestedMax: maxValor * 1.15 } },
+        });
+
+        const setWrapHeight = (wrapId, cantidadCategorias) => {
+            const wrap = document.getElementById(wrapId);
+            if (wrap) wrap.style.height = Math.max(288, cantidadCategorias * 34) + 'px';
+        };
+
+        setWrapHeight('ventas-origen-chart-wrap', d.porOrigen.length);
         upsert('ventas-origen-chart', {
             type: 'bar',
             data: {
@@ -332,9 +350,10 @@
                     datalabels: window.chartLabels.barraHorizontal(window.chartLabels.moneda),
                 }],
             },
-            options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false },
+            options: horizontalBarOptions(Math.max(1, ...d.porOrigen.map(x => x.ingreso))),
         });
 
+        setWrapHeight('ventas-productos-chart-wrap', d.productos.length);
         upsert('ventas-productos-chart', {
             type: 'bar',
             data: {
@@ -346,7 +365,7 @@
                     datalabels: window.chartLabels.barraHorizontal(window.chartLabels.numero),
                 }],
             },
-            options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false },
+            options: horizontalBarOptions(Math.max(1, ...d.productos.map(x => x.cantidad))),
         });
 
         const mesesReales = d.tendenciaMensual.map(m => m.mes_label);

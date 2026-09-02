@@ -21,13 +21,19 @@ use Livewire\Component;
  * (Meta Comercial como KPI + panel de configuración con persistencia en
  * `sales_goals`).
  *
- * Todo (incluida la tendencia mensual y la proyección de cierre de año)
- * opera sobre `fecha_cierre` dentro del rango $desde/$hasta seleccionado
- * — ver ajuste posterior al mockup original: mostrar la tendencia mensual
- * con TODO el histórico producía saltos confusos en el gráfico cuando
- * había meses sin negociaciones cerradas entre el primer dato real y el
- * resto (ej. una única negociación aislada meses antes del grueso de la
- * actividad).
+ * Todo lo filtrable por $desde/$hasta opera sobre `fecha_cierre`, EXCEPTO
+ * la "Tendencia de ingresos mensuales" y la "Proyección de cierre de año":
+ * esas dos siempre muestran enero-diciembre del AÑO EN CURSO (`now()->year`),
+ * sin importar el filtro Desde/Hasta ni "todo el histórico". Historial de
+ * esta decisión (2026-09-02, dos ajustes en el mismo día):
+ *  1. Originalmente mostraban TODO el histórico sin filtrar — se descartó
+ *     porque un dato aislado meses/años antes del grueso de la actividad
+ *     (ej. una única negociación en mayo 2025) producía un salto confuso
+ *     en el gráfico.
+ *  2. Se cambió a respetar $desde/$hasta como el resto de la vista — se
+ *     descartó porque al acotar el filtro a un rango corto (ej. un mes),
+ *     la "tendencia" quedaba con un solo punto, sin sentido como tendencia.
+ * "Año en curso" resuelve ambos problemas sin depender de ningún filtro.
  *
  * IMPORTANTE — por qué el histórico crudo NO es una propiedad pública: con
  * varios años de negociaciones de Bitrix24, `negociaciones_ganadas` y
@@ -335,11 +341,10 @@ class RendimientoComercial extends Component
     }
 
     /**
-     * Tendencia mensual DENTRO del rango Desde/Hasta seleccionado (cambio
-     * acordado con el usuario: mostrar todo el histórico producía saltos
-     * confusos cuando había meses sin negociaciones cerradas entre el
-     * primer dato real y el resto), con la meta mensual configurada al
-     * lado para la línea punteada del gráfico.
+     * Tendencia mensual del AÑO EN CURSO (`now()->year`), sin depender del
+     * filtro Desde/Hasta ni de "todo el histórico" — ver docblock de la
+     * clase para el porqué. Con la meta mensual configurada al lado para
+     * la línea punteada del gráfico.
      *
      * @return Collection<int, array{mes: string, mes_label: string, ingreso: float, meta: float}>
      */
@@ -347,8 +352,10 @@ class RendimientoComercial extends Component
     public function tendenciaMensual(): Collection
     {
         $metas = SalesGoal::all()->keyBy(fn (SalesGoal $g) => sprintf('%04d-%02d', $g->year, $g->month));
+        $anoActual = (int) now()->format('Y');
 
-        return $this->negociacionesFiltradas
+        return collect($this->negociaciones())
+            ->filter(fn (array $d) => filled($d['fecha_cierre'] ?? null) && (int) substr($d['fecha_cierre'], 0, 4) === $anoActual)
             ->groupBy(fn (array $d) => substr($d['fecha_cierre'], 0, 7))
             ->map(fn (Collection $grupo, string $mes) => [
                 'mes' => $mes,

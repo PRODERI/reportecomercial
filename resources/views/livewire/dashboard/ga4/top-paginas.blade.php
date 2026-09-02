@@ -38,7 +38,7 @@
 
         <div class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-700">
             <flux:heading size="lg">Páginas con más tráfico</flux:heading>
-            <div wire:ignore class="mt-4 h-96">
+            <div wire:ignore id="ga4-top-paginas-chart-wrap" class="mt-4">
                 <canvas id="ga4-top-paginas-chart"></canvas>
             </div>
             <flux:text class="mt-2 text-xs text-zinc-500">
@@ -97,6 +97,14 @@
 
         if (chart) chart.destroy();
 
+        // Alto dinámico + margen derecho: con hasta 20 categorías, un alto
+        // fijo deja las barras muy delgadas y las etiquetas se superponen o
+        // se cortan contra el borde (mismo fix que en Ventas/RendimientoComercial).
+        const wrap = document.getElementById('ga4-top-paginas-chart-wrap');
+        if (wrap) wrap.style.height = Math.max(288, porPagina.length * 34) + 'px';
+
+        const maxValor = Math.max(1, ...porPagina.map(p => p.screenPageViews));
+
         chart = new window.Chart(canvas, {
             type: 'bar',
             data: {
@@ -108,7 +116,13 @@
                     datalabels: window.chartLabels.barraHorizontal(window.chartLabels.numero),
                 }],
             },
-            options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false },
+            options: {
+                indexAxis: 'y',
+                responsive: true,
+                maintainAspectRatio: false,
+                layout: { padding: { right: 60 } },
+                scales: { x: { suggestedMax: maxValor * 1.15 } },
+            },
         });
     };
 

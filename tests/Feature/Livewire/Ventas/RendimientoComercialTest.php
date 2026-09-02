@@ -79,6 +79,43 @@ it('creates a new sales goal from the config panel', function () {
     expect(SalesGoal::where('year', 2026)->where('month', 2)->first()?->target_amount)->toEqual(1000000);
 });
 
+it('scopes the monthly trend and year-end projection to the current calendar year, ignoring Desde/Hasta and prior years', function () {
+    // Historial de esta prueba en el mismo día (2026-09-02, ver docblock de
+    // la clase): "todo el histórico" producía saltos confusos con datos
+    // aislados de años anteriores; "respetar Desde/Hasta" dejaba la
+    // tendencia con un solo mes al acotar el filtro. "Año en curso" es el
+    // tercer y definitivo criterio, y no depende de ningún filtro.
+    DataSnapshot::create([
+        'source' => 'bitrix24',
+        // Posterior al snapshot del beforeEach, para que latestForSource() lo elija.
+        'extracted_at' => now()->addMinute(),
+        'status' => 'ok',
+        'error_message' => null,
+        'payload' => [
+            'vendedores' => [],
+            'origenes' => [],
+            'negociaciones_ganadas' => [
+                // Año anterior: debe quedar fuera sin importar el filtro.
+                ['id' => '50', 'vendedor_id' => '1', 'valor' => 100, 'fecha_creacion' => '2025-05-01', 'fecha_cierre' => '2025-05-01', 'origen_id' => 'WEB'],
+                ['id' => '100', 'vendedor_id' => '1', 'valor' => 500000, 'fecha_creacion' => '2026-01-01', 'fecha_cierre' => '2026-01-15', 'origen_id' => 'WEB'],
+                ['id' => '101', 'vendedor_id' => '2', 'valor' => 300000, 'fecha_creacion' => '2026-01-05', 'fecha_cierre' => '2026-01-20', 'origen_id' => 'WEB'],
+            ],
+            'productos_vendidos' => [],
+        ],
+    ]);
+
+    // Un filtro Desde/Hasta muy angosto no debe reducir la tendencia
+    // mensual — es justamente lo que se pidió evitar.
+    $component = Livewire::test(RendimientoComercial::class)
+        ->set('desde', '2026-08-01')
+        ->set('hasta', '2026-08-02');
+
+    $meses = $component->instance()->tendenciaMensual()->pluck('mes')->all();
+
+    expect($meses)->toBe(['2026-01']);
+    expect($meses)->not->toContain('2025-05');
+});
+
 it('resets the date range to the full available period', function () {
     $component = Livewire::test(RendimientoComercial::class)
         ->set('desde', '2026-01-01')
