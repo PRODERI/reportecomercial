@@ -8,10 +8,20 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
+/**
+ * Conector de Bitrix24 CRM vía webhook REST entrante.
+ *
+ * Reglas de negocio heredadas del modelo Power BI existente de ACOFICUM
+ * (ver CLAUDE.md sección 1.1): solo se consideran negociaciones del embudo
+ * de ventas `CATEGORY_ID = 13`, y "ganada" es el stage `C13:WON` (confirmado
+ * contra `crm.dealcategory.stage.list` del webhook real, no asumido).
+ */
 class Bitrix24Service implements DataSourceInterface
 {
+    /** Máximo de comandos por llamada a /batch.json (límite de Bitrix24). */
     private const BATCH_SIZE = 50;
 
+    /** Límite de throttling entre lotes de batch, en requests/segundo. */
     private const REQUESTS_PER_SECOND = 2;
 
     public function sourceName(): string
@@ -24,6 +34,13 @@ class Bitrix24Service implements DataSourceInterface
         return filled(config('services.bitrix24.webhook_url'));
     }
 
+    /**
+     * Extrae vendedores, negociaciones ganadas, productos vendidos y el
+     * catálogo de orígenes, y los normaliza al esquema común (sección 1.4
+     * del CLAUDE.md). Nunca lanza una excepción hacia afuera: cualquier
+     * fallo de red o de la API se captura y se refleja como
+     * `status: 'error'` para que el Job que la invoca no se rompa.
+     */
     public function extract(string $startDate, string $endDate): array
     {
         $base = [
@@ -83,6 +100,7 @@ class Bitrix24Service implements DataSourceInterface
         }
     }
 
+    /** Cliente HTTP preconfigurado hacia el webhook de Bitrix24, con retry con backoff. */
     private function client(): PendingRequest
     {
         return Http::baseUrl(rtrim((string) config('services.bitrix24.webhook_url'), '/').'/')
@@ -90,6 +108,7 @@ class Bitrix24Service implements DataSourceInterface
             ->timeout(30);
     }
 
+    /** Lista todos los usuarios activos (vendedores), vía `user.get`. */
     public function getUsers(): array
     {
         return $this->client()
@@ -98,6 +117,11 @@ class Bitrix24Service implements DataSourceInterface
             ->json('result', []);
     }
 
+    /**
+     * Lista las negociaciones ganadas del embudo ACOFICUM (`CATEGORY_ID=13`,
+     * stage `C13:WON`) cerradas dentro del rango, paginando con el cursor
+     * `next` que devuelve `crm.deal.list` hasta agotar los resultados.
+     */
     public function getWonDeals(string $startDate, string $endDate): array
     {
         $categoryId = config('services.bitrix24.category_id');
@@ -125,6 +149,12 @@ class Bitrix24Service implements DataSourceInterface
         return $deals;
     }
 
+    /**
+     * Obtiene las líneas de producto de cada negociación ganada vía
+     * `crm.deal.productrows.get`, agrupando las peticiones en lotes de
+     * `/batch.json` (máx. BATCH_SIZE comandos por lote) y espaciándolos
+     * con `usleep()` para no exceder el límite de 2 req/seg de Bitrix24.
+     */
     public function getProductRows(array $dealIds): array
     {
         if (empty($dealIds)) {
@@ -164,6 +194,7 @@ class Bitrix24Service implements DataSourceInterface
         return $rows;
     }
 
+    /** Catálogo de orígenes (`SOURCE_ID` → nombre legible) vía `crm.status.list`. */
     public function getSourcesCatalog(): array
     {
         return $this->client()

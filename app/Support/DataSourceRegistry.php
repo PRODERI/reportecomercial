@@ -33,4 +33,17 @@ class DataSourceRegistry
 
         return app()->make($config['service']);
     }
+
+    /**
+     * Rango de fechas por defecto para un refresh: suficientemente amplio
+     * para que las vistas (ej. Rendimiento Comercial "Todo el período")
+     * filtren client-side sobre el payload ya cacheado en DataSnapshot,
+     * sin depender de que cada refresh coincida con el filtro del usuario.
+     *
+     * @return array{0: string, 1: string} [from, to] en formato YYYY-MM-DD
+     */
+    public static function defaultDateRange(): array
+    {
+        return [now()->subYears(3)->toDateString(), now()->toDateString()];
+    }
 }

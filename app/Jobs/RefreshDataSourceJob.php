@@ -1,0 +1,74 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\DataSnapshot;
+use App\Support\DataSourceRegistry;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+/**
+ * Refresca una única fuente de datos y persiste el resultado como una fila
+ * nueva en `data_snapshots` (histórico, no upsert — ver CLAUDE.md 2.1).
+ *
+ * Recibe el nombre de la fuente (string) en vez de la instancia del
+ * `DataSourceInterface` porque los jobs en cola deben ser serializables;
+ * la instancia real se resuelve en `handle()` vía el registry, ya con el
+ * contenedor de servicios disponible en el worker.
+ */
+class RefreshDataSourceJob implements ShouldQueue
+{
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    public function __construct(
+        public string $source,
+        public string $startDate,
+        public string $endDate,
+    ) {}
+
+    /**
+     * Cada fuente se refresca de forma completamente aislada: si extract()
+     * falla o el propio manejo del job lanza una excepción inesperada, se
+     * persiste como snapshot con status "error" en vez de dejar que el fallo
+     * escale y afecte el procesamiento de las otras fuentes en cola.
+     */
+    public function handle(DataSourceRegistry $registry): void
+    {
+        $dataSource = $registry->getSource($this->source);
+
+        if ($dataSource === null) {
+            Log::warning("RefreshDataSourceJob: fuente '{$this->source}' no está activa o no existe en config/sources.php.");
+
+            return;
+        }
+
+        try {
+            $result = $dataSource->extract($this->startDate, $this->endDate);
+        } catch (Throwable $e) {
+            Log::error("RefreshDataSourceJob: extract() de '{$this->source}' lanzó una excepción no controlada.", [
+                'message' => $e->getMessage(),
+            ]);
+
+            $result = [
+                'source' => $this->source,
+                'extracted_at' => now()->toIso8601String(),
+                'status' => 'error',
+                'error_message' => $e->getMessage(),
+                'data' => [],
+            ];
+        }
+
+        DataSnapshot::create([
+            'source' => $result['source'],
+            'extracted_at' => $result['extracted_at'],
+            'status' => $result['status'],
+            'error_message' => $result['error_message'],
+            'payload' => $result['data'],
+        ]);
+    }
+}

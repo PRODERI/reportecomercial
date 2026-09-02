@@ -8,8 +8,18 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
 
+/**
+ * Conector de Google Analytics 4 (GA4 Data API) vía Service Account.
+ *
+ * No depende de `google/auth` ni `google/analytics-data`: firma su propio
+ * JWT (RS256) con la clave privada del service account y lo intercambia por
+ * un access token OAuth2 directamente contra el endpoint de Google, para
+ * evitar una dependencia pesada solo por esta autenticación (ver CLAUDE.md
+ * sección 1.2, que deja ambas opciones abiertas).
+ */
 class GoogleAnalyticsService implements DataSourceInterface
 {
+    /** Scope de solo lectura de GA4 Data API requerido por el JWT. */
     private const SCOPE = 'https://www.googleapis.com/auth/analytics.readonly';
 
     private const DATA_API_BASE = 'https://analyticsdata.googleapis.com/v1beta';
@@ -19,6 +29,11 @@ class GoogleAnalyticsService implements DataSourceInterface
         return 'ga4';
     }
 
+    /**
+     * Verifica que exista `GA4_PROPERTY_ID` y que el archivo del service
+     * account (`GA4_SERVICE_ACCOUNT_PATH`) exista, sea JSON válido y tenga
+     * las claves necesarias para firmar el JWT.
+     */
     public function validateConfig(): bool
     {
         $path = config('services.ga4.service_account_path');
@@ -33,6 +48,13 @@ class GoogleAnalyticsService implements DataSourceInterface
             && isset($credentials['client_email'], $credentials['private_key'], $credentials['token_uri']);
     }
 
+    /**
+     * Extrae 4 vistas del mismo rango (totales, por canal, por origen/medio
+     * y por día) usando las métricas/dimensiones base definidas en
+     * CLAUDE.md sección 1.2, y las normaliza al esquema común. Nunca deja
+     * escapar una excepción: cualquier fallo de auth o de la API se refleja
+     * como `status: 'error'`.
+     */
     public function extract(string $startDate, string $endDate): array
     {
         $base = [
@@ -79,6 +101,12 @@ class GoogleAnalyticsService implements DataSourceInterface
         }
     }
 
+    /**
+     * Lee y decodifica el JSON del service account, buscándolo primero
+     * relativo a la raíz del proyecto y luego en el disco de Storage.
+     * Devuelve null si no existe o no es JSON válido (usado tanto por
+     * validateConfig() como por getAccessToken()).
+     */
     private function readCredentials(string $path): ?array
     {
         $fullPath = match (true) {
@@ -96,6 +124,12 @@ class GoogleAnalyticsService implements DataSourceInterface
         return is_array($decoded) ? $decoded : null;
     }
 
+    /**
+     * Genera un access token OAuth2 vía el flujo "JWT Bearer" de Google:
+     * construye y firma un JWT (RS256) con la private_key del service
+     * account, y lo intercambia por un access_token en `token_uri`.
+     * El token dura 1 hora (`exp`) y se solicita uno nuevo en cada extract().
+     */
     private function getAccessToken(): string
     {
         $credentials = $this->readCredentials(config('services.ga4.service_account_path'));
@@ -125,6 +159,12 @@ class GoogleAnalyticsService implements DataSourceInterface
         return (string) $response->json('access_token');
     }
 
+    /**
+     * Llama a `properties/{id}:runReport` con las dimensiones/métricas
+     * dadas y aplana la respuesta (dimensionHeaders/metricHeaders + rows)
+     * en un array asociativo por fila, indexado por nombre de campo.
+     * Un array de dimensiones vacío produce una sola fila con los totales.
+     */
     private function runReport(string $token, string $startDate, string $endDate, array $dimensions, array $metrics): array
     {
         $propertyId = config('services.ga4.property_id');

@@ -57,11 +57,21 @@ Extraer vía REST webhook (`crm.deal.list`, `crm.deal.productrows.get`, `crm.dea
 - Métricas base: `sessions`, `activeUsers`, `conversions`, `totalRevenue` (si ecommerce activo).
 - Dimensiones base: `date`, `sessionDefaultChannelGroup`, `sessionSourceMedium`.
 
-### 1.3 Facebook Marketing API
+### 1.3 Facebook Marketing API (pauta) + Facebook Page Insights (orgánico)
+
+**Importante:** esta fuente no es solo pauta publicitaria — cubre **dos APIs distintas de Facebook bajo un mismo `FacebookAdsService`** (mismo token, misma fuente en `data_snapshots`, pero lógica interna separada e independiente entre sí — si una falla, no debe tumbar la otra):
+
+**(a) Marketing API — campañas pagadas:**
 - Autenticación: **System User token** (no token de usuario personal, para evitar expiración de 60 días).
 - Cliente: `facebook/php-business-sdk` (SDK oficial) o llamadas REST directas vía `Http::withToken()` a `https://graph.facebook.com/v21.0/act_{AD_ACCOUNT_ID}/insights`.
 - Métricas base: `spend`, `impressions`, `clicks`, `ctr`, `cpc`, `actions` (conversiones).
 - Breakdown por campaña (`campaign_name`) como mínimo.
+
+**(b) Page Insights API — métricas orgánicas de la página (no pautadas):**
+- Mismo token (System User con permiso `read_insights` sobre la página), endpoint distinto: `https://graph.facebook.com/v21.0/{FB_PAGE_ID}` (para `followers_count`) y `https://graph.facebook.com/v21.0/{FB_PAGE_ID}/insights` (para series diarias).
+- Métricas base: `page_fans` (seguidores totales, serie diaria), `page_views_total` (vistas de contenido), `page_post_engagements` (interacciones: likes + comentarios + compartidos, sin pauta).
+- Alimenta la vista "Facebook — Página (orgánico)" (ver `Facebook/Pagina.php` en sección 3): seguidores actuales, % de crecimiento en el rango, vistas de contenido, interacciones, tendencia de seguidores, vistas vs. interacciones por día, y detalle mensual (agregación mensual calculada en la vista, no en el Service).
+- Requiere `FB_PAGE_ID` en `.env` (ya definido junto a `FB_SYSTEM_USER_TOKEN` y `FB_AD_ACCOUNT_ID`).
 
 ### 1.4 Esquema común de salida (normalizado, todas las fuentes deben mapear a esto)
 
@@ -278,7 +288,9 @@ interface DataSourceInterface
 
 #### 2.3 Facebook Ads (`app/Services/DataSources/FacebookAdsService.php`)
 - Usar el SDK oficial o `Http::withToken()` directo al Graph API.
-- `validateConfig()` verifica token y ad_account_id presentes en `.env`.
+- `validateConfig()` verifica token, `ad_account_id` **y `page_id`** presentes en `.env` (los tres son necesarios: el token cubre ambas APIs, pauta y orgánico).
+- **Cubre ambas fuentes de datos de Facebook** (ver sección 1.3): `getCampaignInsights()` (Marketing API, pauta) y `getPageOrganicMetrics()` (Page Insights API, orgánico) — dos métodos independientes dentro del mismo Service, cada uno con su propio bloque try/catch a nivel de `extract()` si se requiere aislamiento fino entre ambos (evaluar al implementar si conviene que uno falle sin tumbar el otro, devolviendo ese sub-bloque como `null`/vacío en el payload en vez de fallar toda la fuente).
+- Salida normalizada en `data`: `resumen` + `por_campana` (pauta), `pagina_organica` (orgánico: seguidores actuales, crecimiento %, vistas de contenido, interacciones, series diarias).
 - Capturar excepciones específicas de OAuth (token expirado) y devolver `status: 'error'` con mensaje claro, nunca dejar que la excepción rompa el flujo del Job (ver Fase 3).
 
 **Criterio de aceptación:** cada servicio ejecuta `extract()` de forma aislada (probar vía `php artisan tinker` o un comando de prueba dedicado), produce array válido en el esquema común, y si se simula un fallo de red, captura el error y devuelve `status: 'error'` sin excepción no controlada que tumbe el proceso.
