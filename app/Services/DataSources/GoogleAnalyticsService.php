@@ -50,14 +50,29 @@ class GoogleAnalyticsService implements DataSourceInterface
     }
 
     /**
-     * Extrae 5 vistas del mismo rango (totales, por canal, por origen/medio,
-     * por día y por página) usando las métricas/dimensiones base definidas
-     * en CLAUDE.md sección 1.2, y las normaliza al esquema común. `por_pagina`
-     * (dimensión `pagePath`, métrica `screenPageViews`) no estaba en la
-     * lista original de dimensiones base, pero es necesaria para alimentar
-     * la vista "Top Páginas" (ver `Ga4/TopPaginas.php`). Nunca deja escapar
-     * una excepción: cualquier fallo de auth o de la API se refleja como
-     * `status: 'error'`.
+     * Métricas diarias solicitadas para `por_dia` y `por_canal` — cubren
+     * los 8 KPIs de Google Analytics — Resumen (especificación exacta
+     * acordada con el usuario). Notas de nombres de métrica confirmadas en
+     * vivo contra la cuenta real:
+     *  - `conversions` y `keyEvents` son ALIAS del mismo dato en la API
+     *    actual (pedirlas juntas devuelve "Found duplicate metrics") — se
+     *    usa `keyEvents`, el nombre vigente desde que GA4 renombró
+     *    "Conversions" a "Key events" en la UI (oct. 2024).
+     *  - `averageSessionDuration` no es aditiva entre días (no equivale a
+     *    `userEngagementDuration / sessions`); para agregarla sobre un
+     *    rango se usa un promedio ponderado por sesiones en la capa
+     *    Livewire (ver Ga4/Resumen::resumen()), no una suma simple.
+     */
+    private const METRICS = ['sessions', 'activeUsers', 'newUsers', 'engagedSessions', 'screenPageViews', 'keyEvents', 'averageSessionDuration'];
+
+    /**
+     * Extrae 3 vistas del mismo rango (por día, por canal, por página) y
+     * las normaliza al esquema común. Todas traen la dimensión `date`
+     * (incluso por_canal y por_pagina, que no la tenían originalmente en
+     * CLAUDE.md sección 1.2) para que las vistas puedan agrupar y filtrar
+     * por rango client-side después del refresh, sin volver a llamar a la
+     * API. Nunca deja escapar una excepción: cualquier fallo de auth o de
+     * la API se refleja como `status: 'error'`.
      */
     public function extract(string $startDate, string $endDate): array
     {
@@ -77,27 +92,21 @@ class GoogleAnalyticsService implements DataSourceInterface
 
         try {
             $token = $this->getAccessToken();
-            $metrics = ['sessions', 'activeUsers', 'conversions', 'totalRevenue'];
 
-            $resumenRows = $this->runReport($token, $startDate, $endDate, [], $metrics);
-            $porCanal = $this->runReport($token, $startDate, $endDate, ['sessionDefaultChannelGroup'], $metrics);
-            $porOrigen = $this->runReport($token, $startDate, $endDate, ['sessionSourceMedium'], $metrics);
-            $porDia = $this->runReport($token, $startDate, $endDate, ['date'], $metrics);
-            $porPagina = $this->runReport($token, $startDate, $endDate, ['pagePath'], ['screenPageViews']);
+            $porDia = $this->runReport($token, $startDate, $endDate, ['date'], self::METRICS);
+            $porCanal = $this->runReport($token, $startDate, $endDate, ['date', 'sessionDefaultChannelGroup'], ['sessions', 'keyEvents']);
+            $porPagina = $this->runReport($token, $startDate, $endDate, ['date', 'pagePath'], ['screenPageViews', 'totalUsers']);
 
             return array_merge($base, [
                 'status' => 'ok',
                 'error_message' => null,
                 'data' => [
-                    'resumen' => $resumenRows[0] ?? array_fill_keys($metrics, 0.0),
-                    'por_canal' => $porCanal,
-                    'por_origen' => $porOrigen,
                     'por_dia' => $porDia,
-                    'por_pagina' => collect($porPagina)
-                        ->sortByDesc('screenPageViews')
-                        ->values()
-                        ->take(20)
-                        ->all(),
+                    'por_canal' => $porCanal,
+                    // Sin agregar/ordenar aquí: son filas por día y página
+                    // (ver comentario arriba), la vista TopPaginas filtra
+                    // por rango y agrupa/ordena/recorta después.
+                    'por_pagina' => $porPagina,
                 ],
             ]);
         } catch (Throwable $e) {

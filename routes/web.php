@@ -6,10 +6,14 @@ use App\Livewire\Dashboard\Facebook\Resumen as FacebookResumen;
 use App\Livewire\Dashboard\Ga4\Resumen as Ga4Resumen;
 use App\Livewire\Dashboard\Ga4\TopPaginas;
 use App\Livewire\Dashboard\Landing;
+use App\Livewire\Dashboard\Users\Index as UsersIndex;
 use App\Livewire\Dashboard\Ventas\RendimientoComercial;
 use Illuminate\Support\Facades\Route;
 
-Route::view('/', 'welcome')->name('home');
+// La página principal es el login (registro público deshabilitado, ver
+// config/fortify.php): un usuario ya autenticado que visite '/' va directo
+// al dashboard en vez de ver el formulario de login de nuevo.
+Route::get('/', fn () => auth()->check() ? redirect()->route('dashboard') : redirect()->route('login'))->name('home');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', Landing::class)->name('dashboard');
@@ -22,6 +26,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('ga4/top-paginas', TopPaginas::class)->name('ga4.top-paginas');
 
     Route::get('ventas/rendimiento-comercial', RendimientoComercial::class)->name('ventas.rendimiento-comercial');
+
+    // Solo admin: gestión de usuarios (registro público deshabilitado, ver
+    // config/fortify.php). El propio componente además valida
+    // auth()->user()->isAdmin() por si alguien navega directo a la URL.
+    Route::middleware('can:admin')->group(function () {
+        Route::get('usuarios', UsersIndex::class)->name('users.index');
+    });
 });
 
 require __DIR__.'/settings.php';

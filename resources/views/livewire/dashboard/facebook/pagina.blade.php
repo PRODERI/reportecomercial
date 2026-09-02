@@ -16,7 +16,16 @@
         </flux:callout>
     @else
         <div class="flex flex-wrap items-end gap-3">
-            <flux:button size="sm" variant="ghost" wire:click="verTodoElPeriodoPagina">Todo el período</flux:button>
+            <flux:field class="w-48">
+                <flux:label>Ver</flux:label>
+                <flux:select wire:model.live="preset">
+                    <option value="todo">Todo el período</option>
+                    <option value="mes_actual">Mes actual</option>
+                    <option value="mes_anterior">Mes anterior</option>
+                    <option value="ultimos_7">Últimos 7 días</option>
+                    <option value="ultimos_30">Últimos 30 días</option>
+                </flux:select>
+            </flux:field>
             <flux:field class="w-40">
                 <flux:label>Desde</flux:label>
                 <flux:input type="date" wire:model.live="desde" />
@@ -57,16 +66,16 @@
             <div class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-700">
                 <flux:heading size="lg">Tendencia de seguidores</flux:heading>
                 <div wire:ignore class="mt-4 h-64">
-                    <canvas id="fb-pagina-seguidores-chart" data-serie="{{ json_encode($this->serieFiltrada->values()) }}"></canvas>
+                    <canvas id="fb-pagina-seguidores-chart"></canvas>
                 </div>
                 <flux:text class="mt-2 text-xs text-zinc-500">
-                    Una línea plana o descendente indica que la página no está atrayendo audiencia nueva por sí sola.
+                    Un punto por cada actualización de datos (Meta ya no expone el histórico diario de seguidores vía API, así que esta serie se construye con los refreshes de este dashboard — se vuelve más útil con el tiempo). Una línea plana o descendente indica que la página no está atrayendo audiencia nueva por sí sola.
                 </flux:text>
             </div>
             <div class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-700">
                 <flux:heading size="lg">Vistas vs. interacciones</flux:heading>
                 <div wire:ignore class="mt-4 h-64">
-                    <canvas id="fb-pagina-vistas-chart" data-serie="{{ json_encode($this->serieFiltrada->values()) }}"></canvas>
+                    <canvas id="fb-pagina-vistas-chart"></canvas>
                 </div>
                 <flux:text class="mt-2 text-xs text-zinc-500">
                     Compara cuánta gente vio el contenido contra cuánta interactuó con él, para saber si lo que se publica realmente conecta.
@@ -104,12 +113,10 @@
     let seguidoresChart = null;
     let vistasChart = null;
 
-    const render = () => {
+    const render = (serie, tendenciaSeguidores) => {
         const seguidoresCanvas = document.getElementById('fb-pagina-seguidores-chart');
         const vistasCanvas = document.getElementById('fb-pagina-vistas-chart');
         if (! seguidoresCanvas || ! vistasCanvas) return;
-
-        const serie = JSON.parse(seguidoresCanvas.dataset.serie || '[]');
 
         if (seguidoresChart) seguidoresChart.destroy();
         if (vistasChart) vistasChart.destroy();
@@ -117,8 +124,8 @@
         seguidoresChart = new window.Chart(seguidoresCanvas, {
             type: 'line',
             data: {
-                labels: serie.map(d => d.fecha),
-                datasets: [{ label: 'Seguidores', data: serie.map(d => d.seguidores), borderColor: '#d4a017', backgroundColor: '#f5e6b8', fill: true }],
+                labels: tendenciaSeguidores.map(d => d.fecha),
+                datasets: [{ label: 'Seguidores', data: tendenciaSeguidores.map(d => d.seguidores), borderColor: '#d4a017', backgroundColor: '#f5e6b8', fill: true }],
             },
             options: { responsive: true, maintainAspectRatio: false },
         });
@@ -129,7 +136,14 @@
                 labels: serie.map(d => d.fecha),
                 datasets: [
                     { type: 'line', label: 'Interacciones', data: serie.map(d => d.interacciones), borderColor: '#1e3a5f', yAxisID: 'y' },
-                    { type: 'bar', label: 'Vistas', data: serie.map(d => d.vistas), backgroundColor: '#d4a017', yAxisID: 'y1' },
+                    {
+                        type: 'bar',
+                        label: 'Vistas',
+                        data: serie.map(d => d.vistas),
+                        backgroundColor: '#d4a017',
+                        yAxisID: 'y1',
+                        datalabels: window.chartLabels.barraVertical(window.chartLabels.numero),
+                    },
                 ],
             },
             options: {
@@ -143,9 +157,11 @@
         });
     };
 
-    render();
-    Livewire.hook('morph.updated', ({ component }) => {
-        if (component.id === $wire.__instance.id) render();
-    });
+    // Pintura inicial con los datos ya calculados en el request que montó
+    // el componente. Actualizaciones posteriores (filtro de fecha o
+    // "data-refreshed") llegan vía el evento despachado desde PHP, porque
+    // los canvas están en wire:ignore y Livewire no los toca por su cuenta.
+    render(@js($this->serieFiltrada->values()), @js($this->tendenciaSeguidoresFiltrada->values()));
+    $wire.on('fb-pagina-chart-update', ({ serie, tendenciaSeguidores }) => render(serie, tendenciaSeguidores));
 </script>
 @endscript

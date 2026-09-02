@@ -17,25 +17,29 @@ it('extracts and normalizes facebook ads + organic page data into the common sch
         'https://graph.facebook.com/*/act_123456/insights*' => Http::response([
             'data' => [
                 [
+                    'date_start' => '2026-08-04',
                     'campaign_name' => 'Campaña A',
                     'spend' => '150.50',
                     'impressions' => '10000',
                     'clicks' => '250',
-                    'ctr' => '2.5',
-                    'cpc' => '0.6',
+                    'reach' => '8000',
                     'actions' => [['action_type' => 'lead', 'value' => '12']],
                 ],
             ],
             'paging' => [],
         ]),
-        'https://graph.facebook.com/*/999888777?*' => Http::response(['followers_count' => 632]),
+        'https://graph.facebook.com/*/act_123456/campaigns*' => Http::response(['data' => [['effective_status' => 'ACTIVE']]]),
+        // La misma edge `{page_id}?fields=...` sirve tanto para
+        // followers_count como para el intercambio por Page Access Token
+        // (getPageAccessToken) — el fake devuelve ambos campos siempre.
+        'https://graph.facebook.com/*/999888777?*' => Http::response(['followers_count' => 632, 'access_token' => 'fake-page-token']),
         'https://graph.facebook.com/*/999888777/insights*' => Http::response([
             'data' => [
                 [
-                    'name' => 'page_fans',
+                    'name' => 'page_views_total',
                     'values' => [
-                        ['value' => 613, 'end_time' => '2026-08-04T07:00:00+0000'],
-                        ['value' => 632, 'end_time' => '2026-08-05T07:00:00+0000'],
+                        ['value' => 10, 'end_time' => '2026-08-04T07:00:00+0000'],
+                        ['value' => 20, 'end_time' => '2026-08-05T07:00:00+0000'],
                     ],
                 ],
             ],
@@ -53,18 +57,32 @@ it('extracts and normalizes facebook ads + organic page data into the common sch
     expect($result['status'])->toBe('ok');
     expect($result['error_message'])->toBeNull();
 
-    // Pauta (Marketing API)
+    // Pauta (Marketing API) — una fila por día y campaña (time_increment=1),
+    // necesario para que Facebook/Resumen y Facebook/Detalle puedan filtrar
+    // por rango de fecha real.
+    expect($result['data']['por_campana'][0]['fecha'])->toBe('2026-08-04');
     expect($result['data']['por_campana'][0]['campana'])->toBe('Campaña A');
     expect($result['data']['por_campana'][0]['conversiones'])->toBe(12.0);
-    expect($result['data']['resumen']['gasto'])->toBe(150.5);
+    expect($result['data']['por_campana'][0]['alcance'])->toBe(8000);
+    expect($result['data']['por_campana'][0]['gasto'])->toBe(150.5);
+    // CTR/CPC ya no vienen crudos de Facebook: se derivan agrupando por
+    // campaña en Livewire (clics/impresiones, gasto/clics), nunca
+    // promediando los valores diarios de la API.
+    expect($result['data']['por_campana'][0])->not->toHaveKeys(['ctr', 'cpc']);
 
-    // Orgánico (Page Insights API)
+    // Orgánico (Page Insights API) — ya no trae 'tendencia_seguidores' ni
+    // 'crecimiento_pct' (Meta deprecó la métrica page_fans); el histórico
+    // de seguidores se reconstruye en Facebook/Pagina.php a partir de los
+    // propios DataSnapshot acumulados en cada refresh.
     expect($result['data']['pagina_organica']['seguidores_actuales'])->toBe(632);
-    expect($result['data']['pagina_organica']['tendencia_seguidores'])->toHaveCount(2);
-    expect($result['data']['pagina_organica']['crecimiento_pct'])->toBeFloat();
+    expect($result['data']['pagina_organica']['vistas_contenido_total'])->toBe(30);
+    expect($result['data']['pagina_organica'])->not->toHaveKeys(['tendencia_seguidores', 'crecimiento_pct']);
+
+    // Estado actual de la cuenta (no depende del rango), para Facebook/Detalle.
+    expect($result['data']['campanas_activas'])->toBe(1);
 });
 
-it('returns a controlled OAuth error message when the token is invalid', function () {
+it('returns a controlled OAuth error message when the token is genuinely expired (code 190)', function () {
     Http::fake([
         'https://graph.facebook.com/*' => Http::response([
             'error' => ['message' => 'Error validating access token', 'type' => 'OAuthException', 'code' => 190],
@@ -77,6 +95,49 @@ it('returns a controlled OAuth error message when the token is invalid', functio
     expect($result['status'])->toBe('error');
     expect($result['error_message'])->toContain('token de Facebook Ads');
     expect($result['data'])->toBe([]);
+});
+
+it('surfaces the raw error message instead of a misleading "token expired" when the failure is unrelated (e.g. invalid metric, code 100)', function () {
+    Http::fake([
+        'https://graph.facebook.com/*/act_123456/insights*' => Http::response([
+            'data' => [['date_start' => '2026-08-04', 'campaign_name' => 'A', 'spend' => '1']],
+            'paging' => [],
+        ]),
+        'https://graph.facebook.com/*/999888777?*' => Http::response(['followers_count' => 100, 'access_token' => 'fake-page-token']),
+        'https://graph.facebook.com/*/999888777/insights*' => Http::response([
+            'error' => ['message' => '(#100) The value must be a valid insights metric', 'type' => 'OAuthException', 'code' => 100],
+        ], 400),
+    ]);
+
+    $service = new FacebookAdsService;
+    $result = $service->extract('2026-08-04', '2026-08-05');
+
+    expect($result['status'])->toBe('error');
+    expect($result['error_message'])->not->toContain('token de Facebook Ads');
+    expect($result['error_message'])->toContain('valid insights metric');
+});
+
+it('splits page insights requests into windows of at most 90 days (Meta limits since/until to ~93 days)', function () {
+    Http::fake([
+        'https://graph.facebook.com/*/act_123456/insights*' => Http::response(['data' => [], 'paging' => []]),
+        'https://graph.facebook.com/*/act_123456/campaigns*' => Http::response(['data' => []]),
+        'https://graph.facebook.com/*/999888777?*' => Http::response(['followers_count' => 1, 'access_token' => 'fake-page-token']),
+        'https://graph.facebook.com/*/999888777/insights*' => Http::response(['data' => [['name' => 'x', 'values' => []]]]),
+    ]);
+
+    $service = new FacebookAdsService;
+    // 200 días de rango: debe partirse en 3 ventanas (90 + 90 + 20).
+    $result = $service->extract('2026-01-01', '2026-07-20');
+
+    expect($result['status'])->toBe('ok');
+
+    Http::assertSentCount(
+        1 // campaign insights
+        + 1 // followers_count
+        + 1 // intercambio por page access token
+        + (2 * 3) // 2 métricas × 3 ventanas de 90/90/21 días
+        + 1 // campañas activas
+    );
 });
 
 it('reports invalid config without making any request', function () {

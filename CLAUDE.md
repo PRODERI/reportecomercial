@@ -15,7 +15,7 @@
 - Stack: **Laravel (última LTS estable) + SQLite** como base de datos.
 - Despliegue: **VPS propio** (confirmado) — configuración manual de Nginx/Apache + PHP-FPM + Supervisor (colas) + cron único (scheduler). Ver Fase 5.
 - Como la app ahora es accesible por URL (no un ejecutable local), **se requiere autenticación**. El proyecto ya trae instalado el starter kit de **Laravel Fortify + Flux UI** (no Breeze) con 2FA y passkeys — se mantiene este stack en vez de migrar a Breeze, ya que está funcional y es más completo. Toda referencia a "Breeze" en este documento debe leerse como "Fortify + Flux" salvo que se indique lo contrario.
-- **Roles de acceso (confirmado):** sin restricciones por rol en el MVP — todo usuario autenticado ve las 3 fuentes completas. No se requiere Gates/Policies por fuente.
+- **Roles de acceso (revisado 2026-09-02 — reemplaza la decisión original de "sin roles"):** 2 roles vía **Spatie `laravel-permission`** (a pedido explícito del usuario): `admin` y `lector`. Todos los usuarios autenticados —sin importar el rol— ven las 3 fuentes de datos completas (esa parte de la decisión original se mantiene: no hay restricciones por fuente). La única diferencia entre roles es **administrativa, no de datos**: solo `admin` puede crear usuarios nuevos (`/usuarios`, protegida con `Gate::define('admin', ...)` + middleware `can:admin`, y doblemente validada dentro del propio componente Livewire). El **registro público está deshabilitado** (`Features::registration()` removido de `config/fortify.php`) — la única forma de crear cuentas es que un admin lo haga desde `/usuarios`. La **página raíz `/` es el login**: un usuario ya autenticado que la visite es redirigido a `/dashboard`. El primer usuario `admin` lo crea `database/seeders/DatabaseSeeder.php` (credenciales vía `.env`: `ADMIN_EMAIL`/`ADMIN_PASSWORD`).
 - Arquitectura de **fuentes de datos plug-in**: agregar o quitar una fuente debe requerir crear una clase de servicio + una línea de configuración, nunca tocar el núcleo (Controllers, Jobs, Views).
 - Credenciales nunca hardcodeadas — `.env` + `config/services.php`.
 - Cada fuente debe poder fallar de forma aislada sin tumbar el dashboard completo.
@@ -41,7 +41,7 @@ Extraer vía REST webhook (`crm.deal.list`, `crm.deal.productrows.get`, `crm.dea
 | Entidad | Endpoint Bitrix24 | Campos clave |
 |---|---|---|
 | Vendedores | `user.get` | `ID`, `NAME`, `LAST_NAME`, `ACTIVE`, `WORK_POSITION` |
-| Negociaciones ganadas | `crm.deal.list` | `ID`, `TITLE`, `STAGE_ID` (filtrar `WON`), `CATEGORY_ID=13`, `ASSIGNED_BY_ID`, `OPPORTUNITY`, `CURRENCY_ID`, `CLOSEDATE`, `SOURCE_ID` |
+| Negociaciones ganadas | `crm.deal.list` | `ID`, `TITLE`, `STAGE_ID` (filtrar `WON`), `CATEGORY_ID=13`, `ASSIGNED_BY_ID`, `OPPORTUNITY`, `CURRENCY_ID`, `DATE_CREATE`, `CLOSEDATE`, `SOURCE_ID` — `DATE_CREATE` se agregó sobre la lista original para poder calcular "Tiempo Promedio de Cierre" en Rendimiento Comercial (sección 6.1) |
 | Productos vendidos | `crm.deal.productrows.get` (por `DEAL_ID` de negociaciones ganadas) | `PRODUCT_NAME`, `PRICE`, `QUANTITY`, `PRODUCT_ID` |
 | Orígenes | `SOURCE_ID` del deal + `crm.status.list` (`entityId=SOURCE`) para el label legible | `STATUS_ID`, `NAME` |
 
@@ -129,8 +129,8 @@ class DataSnapshot extends Model
 }
 ```
 
-### 2.3 Tabla de autenticación
-Generada automáticamente por el starter kit **Fortify + Flux** ya instalado (`users`, `sessions`, `passkeys`, columnas de 2FA) — no requiere diseño adicional. Sin roles/permissions (confirmado en sección 0: todos los usuarios autenticados ven todo).
+### 2.3 Tabla de autenticación y roles
+Generada automáticamente por el starter kit **Fortify + Flux** ya instalado (`users`, `sessions`, `passkeys`, columnas de 2FA). Roles vía **Spatie `laravel-permission`** (`roles`, `model_has_roles`, etc. — migración publicada `create_permission_tables`): 2 roles fijos, `admin` y `lector` (ver sección 0). `User` usa el trait `HasRoles` y expone `isAdmin(): bool`. No hay tabla de permisos granulares — solo el gate `admin` protegiendo `/usuarios`.
 
 ---
 
@@ -275,7 +275,7 @@ interface DataSourceInterface
 ```json
 {
   "vendedores": [{"id": "", "nombre": "", "activo": true}],
-  "negociaciones_ganadas": [{"id": "", "titulo": "", "vendedor_id": "", "valor": 0, "moneda": "", "fecha_cierre": "", "origen_id": ""}],
+  "negociaciones_ganadas": [{"id": "", "titulo": "", "vendedor_id": "", "valor": 0, "moneda": "", "fecha_creacion": "", "fecha_cierre": "", "origen_id": ""}],
   "productos_vendidos": [{"deal_id": "", "producto": "", "precio": 0, "cantidad": 0}],
   "origenes": [{"id": "", "nombre": ""}]
 }
@@ -439,6 +439,24 @@ El componente `Ventas/RendimientoComercial.php` calcula la meta del rango selecc
 **Nota:** este prototipo de referencia usa datos reales de Bitrix24 (vendedores, orígenes, productos) — confirma que la normalización de datos de la sección 1.1/1.4 debe soportar exactamente estos agregados (ingreso por vendedor, por origen, por producto, por día/mes, tendencia diaria y mensual) al construir `Bitrix24Service::extract()` en Fase 2.
 
 **Criterio de aceptación:** dashboard funcional con datos reales de las 3 fuentes, navegación entre vistas sin recarga completa (`wire:navigate`), sidebar oculta/muestra grupos según fuentes activas, paleta institucional aplicada, textos explicativos presentes en cada bloque, botón de actualizar reactivo (estado de carga visible, resultado reflejado sin recargar la página), degradación elegante si una fuente falla (su bloque muestra estado de error sin romper el componente completo).
+
+**Estado (2026-09-02): completada, con las siguientes adaptaciones respecto al plan original:**
+- **No se creó `app/Livewire/Dashboard/Sidebar.php` como componente Livewire separado.** Se extendió directamente `resources/views/layouts/app/sidebar.blade.php` (el sidebar Flux ya provisto por el starter kit Fortify+Flux) con bloques `@if(config('sources.<fuente>.enabled'))` por grupo — más simple que un componente dedicado y consistente con la decisión de Fase 0 de mantener Flux. El resultado es el mismo: un grupo desaparece del sidebar sin tocar código si se desactiva su fuente.
+- **`RefreshButton` vive en `App\Livewire\Dashboard\RefreshButton`** (no bajo un namespace de Sidebar) e incluida vía `<livewire:dashboard.refresh-button />` en el sidebar.
+- **Patrón real de actualización de gráficos (más específico que "Livewire.on + wire:ignore" del plan original):** cada `<canvas>` vive en `wire:ignore`, se pinta una vez al cargar con los datos ya calculados en el render inicial (`@js($propiedad)` dentro de un bloque `@script`), y se **reconstruye solo cuando el componente PHP despacha explícitamente un evento con los datos frescos** (`$this->dispatch('xxx-chart-update', ...)`) — tanto en el listener `#[On('data-refreshed')]` como al cambiar los filtros de fecha (`updatedDesde()`/`updatedHasta()`). Es necesario porque `wire:ignore` impide que Livewire actualice CUALQUIER atributo dentro de ese nodo, incluidos `data-*`; sin el dispatch explícito los gráficos quedarían con datos obsoletos tras un refresh o un cambio de filtro. Ver `Facebook/Pagina.php` para la implementación de referencia.
+- **Filtro de fecha interactivo (Desde/Hasta) en las 6 vistas, cada una limitada a lo que su fuente realmente soporta (decisión explícita del usuario: "que cada página maneje sus rangos de fecha dependiendo lo que permita su servicio"):**
+  - Para lograrlo, se amplió la granularidad de los conectores más allá de lo mínimo original:
+    - `FacebookAdsService::getCampaignInsights` ahora pide `time_increment=1` (una fila por día y campaña, con `fecha`) en vez de un solo total por campaña para todo el rango — sin esto, `Facebook/Resumen` y `Facebook/Detalle` no podrían filtrar de verdad.
+    - `GoogleAnalyticsService::extract` ahora cruza `date` con `sessionDefaultChannelGroup` (para `por_canal`) y con `pagePath` (para `por_pagina`), además del reporte `por_dia` que ya era diario — sin esto, `GA4/Resumen` (gráfico de canal) y `GA4/TopPaginas` no podrían filtrar.
+  - Cada componente Livewire relee el histórico completo sin filtrar (`negociaciones()`, `porDiaCompleto()`, etc. — ver regla de payload más abajo) y expone propiedades `#[Computed]` que filtran por `$desde`/`$hasta` y agrupan (por campaña, por canal, por página, por vendedor...) — el filtrado ocurre en PHP sobre el payload ya cacheado, nunca dispara una nueva llamada a la API externa.
+  - Único caso especial: en `Ventas/RendimientoComercial`, la "Tendencia de ingresos mensuales" y la "Proyección de cierre de año" usan siempre el histórico completo sin filtrar (así lo especifica el mockup aprobado en 6.1) — todo lo demás en esa vista sí respeta `$desde`/`$hasta`.
+  - Patrón de UI común a las 6 vistas: encabezado "Rango: X — Y", botón "Todo el período" (resetea al mínimo/máximo disponible) + inputs Desde/Hasta (`wire:model.live`).
+- **`GoogleAnalyticsService` se extendió** con un quinto reporte, `por_pagina` (dimensión `pagePath`, no estaba en las dimensiones base originales) para alimentar `Ga4/TopPaginas`.
+- **`Bitrix24Service` se extendió** agregando `DATE_CREATE` → `fecha_creacion` a `negociaciones_ganadas`, necesario para "Tiempo Promedio de Cierre".
+- **Ruta raíz `/` y roles:** ver el pivote documentado en sección 0 (login como página principal, roles admin/lector vía Spatie, registro público deshabilitado, gestión de usuarios en `/usuarios`).
+- **Regla de arquitectura descubierta en producción (2026-09-02) — bug real, no cosmético:** el histórico completo de cada fuente (`por_dia`, `por_campana`, `negociaciones_ganadas`, etc.) **nunca debe guardarse en una propiedad pública de un componente Livewire.** Livewire serializa TODAS las propiedades públicas en cada request (incluso para escribir un solo carácter en un input), y con suficiente histórico real acumulado (detectado primero en `Ga4/TopPaginas` con años de filas diarias por página) el payload superó el límite de 1MB de Livewire, tumbando la página con `Livewire\Exceptions\PayloadTooLargeException`. **Fix aplicado en las 6 vistas:** el snapshot (`public ?DataSnapshot $snapshot`) sí puede ser público — Livewire sincroniza los modelos Eloquent por su clave primaria y los re-consulta a la base de datos, no los serializa completos — pero el array crudo derivado de `$snapshot->payload` debe leerse desde un **método privado memoizado en una propiedad privada** (`private ?array $xCompletoCache = null; private function xCompleto(): array { ... }`), nunca desde `public array $xCompleto`. Verificado en vivo: el snapshot de Livewire de `Ga4/TopPaginas` bajó de >1.2MB a 353 bytes tras el fix. **Cualquier vista nueva que guarde un array potencialmente grande debe seguir este mismo patrón desde el inicio.**
+- Verificado manualmente: `npm run build` compila sin errores, y las 8 rutas nuevas (`/dashboard`, `/facebook/*`, `/ga4/*`, `/ventas/rendimiento-comercial`, `/usuarios`) responden `200` autenticado como admin, incluso sin datos cargados (estados vacíos). Cobertura de tests: `tests/Feature/Livewire/**` (Landing, Facebook×3, Ga4×2, Ventas, Users) — 77/79 tests del proyecto pasan (2 skipped preexistentes de passkeys, no relacionados).
+- Pendiente/no implementado en esta fase: paleta institucional ACOFICUM específica vía `tailwind.config.js` (se usó una paleta de trabajo azul marino/dorado/rojo directamente en los componentes; falta centralizarla en tokens de Tailwind si se requiere exactitud de marca), `reicon-icons`.
 
 **Skills/herramientas Claude Code:** `frontend-design`, `reicon-icons`, `filament-php-pro` (aunque el dashboard se construye con Livewire "a mano" y no con Filament Panel Builder, la skill sigue siendo relevante como referencia de patrones de componentes Livewire de calidad usados en el ecosistema Filament).
 

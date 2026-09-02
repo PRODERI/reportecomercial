@@ -1,0 +1,186 @@
+<?php
+
+namespace App\Livewire\Dashboard\Ga4;
+
+use App\Livewire\Concerns\FiltersDateRange;
+use App\Models\DataSnapshot;
+use Illuminate\Contracts\View\View;
+use Illuminate\Support\Collection;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\On;
+use Livewire\Component;
+
+/**
+ * Ranking de páginas más vistas del sitio dentro del rango Desde/Hasta
+ * seleccionado (dimensiones `date` + `pagePath` de GA4, ver
+ * GoogleAnalyticsService::extract — se agrupa por página después de
+ * filtrar por fecha). Gráfico: top 20. Tabla "Detalle por página": todas
+ * las páginas del rango, paginada (ver $paginaTabla).
+ *
+ * IMPORTANTE — por qué el histórico crudo NO es una propiedad pública:
+ * con 3 años de datos diarios por página, `por_pagina` puede tener miles
+ * de filas. Livewire serializa TODAS las propiedades públicas en cada
+ * request (incluso solo para tipear en un input), así que guardarlo como
+ * `public array` reventó el límite de payload de Livewire (1MB) apenas el
+ * sitio acumuló histórico real (`PayloadTooLargeException`). En cambio,
+ * `porPaginaCompleto()` es un método que relee `$this->snapshot->payload`
+ * en cada request — y `$this->snapshot` (un Eloquent Model) sí es liviano
+ * de sincronizar porque Livewire solo viaja su clave primaria y lo
+ * re-consulta a la base de datos, no lo serializa completo.
+ */
+#[Layout('layouts.app')]
+class TopPaginas extends Component
+{
+    use FiltersDateRange;
+
+    private const POR_PAGINA_TABLA = 20;
+
+    public ?DataSnapshot $snapshot = null;
+
+    public int $paginaTabla = 1;
+
+    /** Memoización dentro del mismo request; nunca se sincroniza por Livewire (no es pública). */
+    private ?array $porPaginaCompletoCache = null;
+
+    public function mount(): void
+    {
+        $this->snapshot = DataSnapshot::latestForSource('ga4')->first();
+
+        $fechas = collect($this->porPaginaCompleto())->pluck('fecha')->filter();
+        $this->initDateRange($fechas->min(), $fechas->max());
+    }
+
+    /** @return array<int, array<string, mixed>> Histórico completo (día + página), sin filtrar. */
+    private function porPaginaCompleto(): array
+    {
+        if ($this->porPaginaCompletoCache !== null) {
+            return $this->porPaginaCompletoCache;
+        }
+
+        return $this->porPaginaCompletoCache = collect($this->snapshot?->payload['por_pagina'] ?? [])
+            ->map(fn (array $d) => array_merge($d, ['fecha' => $this->formatGa4Date($d['date'] ?? '')]))
+            ->values()
+            ->all();
+    }
+
+    /** GA4 devuelve la dimensión "date" como "YYYYMMDD" sin separadores. */
+    private function formatGa4Date(string $raw): string
+    {
+        if (strlen($raw) !== 8) {
+            return $raw;
+        }
+
+        return substr($raw, 0, 4).'-'.substr($raw, 4, 2).'-'.substr($raw, 6, 2);
+    }
+
+    /**
+     * Todas las páginas del rango, agrupadas y con el % sobre el total de
+     * vistas del rango. La tabla pagina esto; el gráfico solo toma el top 20.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    #[Computed]
+    public function porPaginaAgrupado(): Collection
+    {
+        $agrupado = $this->filterByDate(collect($this->porPaginaCompleto()), 'fecha')
+            ->groupBy('pagePath')
+            ->map(fn (Collection $filas, string $pagePath) => [
+                'pagePath' => $pagePath,
+                'screenPageViews' => (float) $filas->sum('screenPageViews'),
+                'totalUsers' => (float) $filas->sum('totalUsers'),
+            ])
+            ->sortByDesc('screenPageViews')
+            ->values();
+
+        $totalVistas = $agrupado->sum('screenPageViews');
+
+        return $agrupado->map(fn (array $p) => array_merge($p, [
+            'porcentaje' => $totalVistas > 0 ? round(($p['screenPageViews'] / $totalVistas) * 100, 1) : 0.0,
+        ]));
+    }
+
+    #[Computed]
+    public function topPaginasGrafico(): Collection
+    {
+        return $this->porPaginaAgrupado()->take(20);
+    }
+
+    /** @return Collection<int, array<string, mixed>> Página actual de la tabla "Detalle por página". */
+    #[Computed]
+    public function paginaTablaItems(): Collection
+    {
+        return $this->porPaginaAgrupado()
+            ->forPage($this->paginaTabla, self::POR_PAGINA_TABLA)
+            ->values();
+    }
+
+    #[Computed]
+    public function totalPaginasTabla(): int
+    {
+        return (int) max(1, ceil($this->porPaginaAgrupado()->count() / self::POR_PAGINA_TABLA));
+    }
+
+    public function paginaTablaAnterior(): void
+    {
+        $this->paginaTabla = max(1, $this->paginaTabla - 1);
+    }
+
+    public function paginaTablaSiguiente(): void
+    {
+        $this->paginaTabla = min($this->totalPaginasTabla(), $this->paginaTabla + 1);
+    }
+
+    public function verTodoElPeriodoGa4(): void
+    {
+        $fechas = collect($this->porPaginaCompleto())->pluck('fecha')->filter();
+        $this->verTodoElPeriodo($fechas->min(), $fechas->max());
+        $this->paginaTabla = 1;
+        $this->pushChartData();
+    }
+
+    /** Preset del "Ver:" — 'todo' depende del dataset (min/max real), el resto son fórmulas de calendario fijas. */
+    public function updatedPreset(): void
+    {
+        if ($this->preset === 'todo') {
+            $this->verTodoElPeriodoGa4();
+
+            return;
+        }
+
+        $this->aplicarPresetCalendario($this->preset);
+        $this->paginaTabla = 1;
+        $this->pushChartData();
+    }
+
+    public function updatedDesde(): void
+    {
+        $this->paginaTabla = 1;
+        $this->pushChartData();
+    }
+
+    public function updatedHasta(): void
+    {
+        $this->paginaTabla = 1;
+        $this->pushChartData();
+    }
+
+    #[On('data-refreshed')]
+    public function refrescarDesdeSnapshot(): void
+    {
+        $this->porPaginaCompletoCache = null;
+        $this->snapshot = DataSnapshot::latestForSource('ga4')->first();
+        $this->paginaTabla = 1;
+        $this->pushChartData();
+    }
+
+    protected function pushChartData(): void
+    {
+        $this->dispatch('ga4-top-paginas-chart-update', porPagina: $this->topPaginasGrafico()->values()->all());
+    }
+
+    public function render(): View
+    {
+        return view('livewire.dashboard.ga4.top-paginas');
+    }
+}

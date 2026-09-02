@@ -14,16 +14,19 @@ it('extracts and normalizes ga4 data into the common schema', function () {
     Http::fake([
         'https://fake-oauth.test/token' => Http::response(['access_token' => 'fake-token', 'expires_in' => 3600]),
         'https://analyticsdata.googleapis.com/*' => Http::response([
-            'dimensionHeaders' => [],
+            'dimensionHeaders' => [['name' => 'date']],
             'metricHeaders' => [
                 ['name' => 'sessions'],
                 ['name' => 'activeUsers'],
-                ['name' => 'conversions'],
-                ['name' => 'totalRevenue'],
+                ['name' => 'newUsers'],
+                ['name' => 'engagedSessions'],
+                ['name' => 'screenPageViews'],
+                ['name' => 'keyEvents'],
+                ['name' => 'averageSessionDuration'],
             ],
             'rows' => [
-                ['dimensionValues' => [], 'metricValues' => [
-                    ['value' => '100'], ['value' => '80'], ['value' => '5'], ['value' => '1000'],
+                ['dimensionValues' => [['value' => '20260815']], 'metricValues' => [
+                    ['value' => '100'], ['value' => '80'], ['value' => '30'], ['value' => '60'], ['value' => '200'], ['value' => '5'], ['value' => '120'],
                 ]],
             ],
         ]),
@@ -39,8 +42,9 @@ it('extracts and normalizes ga4 data into the common schema', function () {
     expect($result['source'])->toBe('ga4');
     expect($result['status'])->toBe('ok');
     expect($result['error_message'])->toBeNull();
-    expect($result['data']['resumen']['sessions'])->toBe(100.0);
-    expect($result['data'])->toHaveKeys(['resumen', 'por_canal', 'por_origen', 'por_dia', 'por_pagina']);
+    expect($result['data']['por_dia'][0]['sessions'])->toBe(100.0);
+    expect($result['data']['por_dia'][0]['keyEvents'])->toBe(5.0);
+    expect($result['data'])->toHaveKeys(['por_canal', 'por_dia', 'por_pagina']);
 });
 
 it('returns a controlled error status when the network call fails', function () {

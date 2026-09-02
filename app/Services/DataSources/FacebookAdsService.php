@@ -4,6 +4,7 @@ namespace App\Services\DataSources;
 
 use App\Contracts\DataSourceInterface;
 use App\Support\SecretMasker;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -24,11 +25,25 @@ use Throwable;
  */
 class FacebookAdsService implements DataSourceInterface
 {
-    /** Campos de campaña solicitados a `/insights` (Marketing API). */
-    private const FIELDS = ['campaign_name', 'spend', 'impressions', 'clicks', 'ctr', 'cpc', 'actions'];
+    /**
+     * Campos de campaña solicitados a `/insights` (Marketing API).
+     * `reach` (personas distintas alcanzadas) alimenta el KPI "Alcance" de
+     * Facebook/Resumen — se suma día a día, por lo que en rangos largos
+     * puede contar personas repetidas entre días (aclarado en la UI).
+     */
+    private const FIELDS = ['campaign_name', 'spend', 'impressions', 'clicks', 'reach', 'actions'];
 
-    /** Métricas orgánicas diarias solicitadas a `/{page_id}/insights`. */
-    private const PAGE_INSIGHTS_METRICS = ['page_fans', 'page_views_total', 'page_post_engagements'];
+    /**
+     * Métricas orgánicas diarias solicitadas a `/{page_id}/insights`.
+     * `page_fans` (seguidores por día) ya NO es una métrica válida en la
+     * Graph API actual (Meta la deprecó junto con varias otras de
+     * audiencia) — confirmado en vivo contra la cuenta real: devuelve
+     * `(#100) The value must be a valid insights metric`. No hay
+     * reemplazo directo; el histórico de seguidores se reconstruye a
+     * partir de los propios `DataSnapshot` guardados en cada refresh (ver
+     * `Facebook/Pagina.php`), no desde esta llamada.
+     */
+    private const PAGE_INSIGHTS_METRICS = ['page_views_total', 'page_post_engagements'];
 
     public function sourceName(): string
     {
@@ -70,24 +85,24 @@ class FacebookAdsService implements DataSourceInterface
         }
 
         try {
+            // Sin agregar aquí (gasto/impresiones/etc. totales): las filas
+            // vienen a nivel diario+campaña (`time_increment=1`), y son
+            // App\Livewire\Dashboard\Facebook\Resumen/Detalle quienes
+            // agrupan por campaña y filtran por rango — así los KPIs
+            // respetan el Desde/Hasta que elige el usuario en la UI.
             $rows = $this->getCampaignInsights($startDate, $endDate);
-
-            $resumen = [
-                'gasto' => collect($rows)->sum('gasto'),
-                'impresiones' => collect($rows)->sum('impresiones'),
-                'clics' => collect($rows)->sum('clics'),
-                'conversiones' => collect($rows)->sum('conversiones'),
-            ];
-
             $paginaOrganica = $this->getPageOrganicMetrics($startDate, $endDate);
+            $campanasActivas = $this->getActiveCampaignsCount();
 
             return array_merge($base, [
                 'status' => 'ok',
                 'error_message' => null,
                 'data' => [
-                    'resumen' => $resumen,
                     'por_campana' => $rows,
                     'pagina_organica' => $paginaOrganica,
+                    // Estado actual de la cuenta (no depende del rango): cuántas
+                    // campañas siguen corriendo hoy, para Facebook/Detalle.
+                    'campanas_activas' => $campanasActivas,
                 ],
             ]);
         } catch (Throwable $e) {
@@ -106,8 +121,15 @@ class FacebookAdsService implements DataSourceInterface
 
     /**
      * Marketing API: rendimiento por campaña (gasto, impresiones, clics,
-     * ctr, cpc, conversiones) en el rango dado, paginando vía `paging.next`
-     * hasta agotar los resultados.
+     * ctr, cpc, conversiones), paginando vía `paging.next` hasta agotar los
+     * resultados.
+     *
+     * `time_increment=1` pide el desglose **día por día y por campaña**
+     * (cada fila trae `date_start`) en vez de un único total por campaña
+     * para todo el rango: sin esto, las vistas Resumen/Detalle no podrían
+     * ofrecer un filtro Desde/Hasta real (solo podrían mostrar el período
+     * completo cacheado). El costo es más filas por refresh, aceptable
+     * para el volumen de campañas de este proyecto.
      */
     public function getCampaignInsights(string $startDate, string $endDate): array
     {
@@ -121,6 +143,7 @@ class FacebookAdsService implements DataSourceInterface
             'level' => 'campaign',
             'fields' => implode(',', self::FIELDS),
             'time_range' => json_encode(['since' => $startDate, 'until' => $endDate]),
+            'time_increment' => 1,
             'limit' => 100,
         ];
 
@@ -132,12 +155,12 @@ class FacebookAdsService implements DataSourceInterface
 
             foreach ($response->json('data', []) as $row) {
                 $rows[] = [
+                    'fecha' => $row['date_start'] ?? null,
                     'campana' => $row['campaign_name'] ?? '',
                     'gasto' => (float) ($row['spend'] ?? 0),
                     'impresiones' => (int) ($row['impressions'] ?? 0),
                     'clics' => (int) ($row['clicks'] ?? 0),
-                    'ctr' => (float) ($row['ctr'] ?? 0),
-                    'cpc' => (float) ($row['cpc'] ?? 0),
+                    'alcance' => (int) ($row['reach'] ?? 0),
                     'conversiones' => collect($row['actions'] ?? [])->sum(fn (array $a) => (float) ($a['value'] ?? 0)),
                 ];
             }
@@ -150,49 +173,102 @@ class FacebookAdsService implements DataSourceInterface
     }
 
     /**
-     * Métricas orgánicas de la página (no pautadas): seguidores, vistas de
-     * contenido e interacciones. Independiente de getCampaignInsights() —
-     * usa el Graph API de Página (FB_PAGE_ID), no el de cuenta publicitaria.
+     * Cuenta las campañas con `effective_status = ACTIVE` **ahora mismo**
+     * (no depende del rango Desde/Hasta — es un dato de estado actual de
+     * la cuenta, no una métrica del período). Llamada distinta de
+     * getCampaignInsights(): consulta `/campaigns`, no `/insights`.
+     */
+    public function getActiveCampaignsCount(): int
+    {
+        $adAccountId = config('services.facebook_ads.ad_account_id');
+        $version = config('services.facebook_ads.api_version');
+        $token = config('services.facebook_ads.system_user_token');
+
+        $count = 0;
+        $url = "https://graph.facebook.com/{$version}/{$adAccountId}/campaigns";
+        $params = [
+            'fields' => 'effective_status',
+            'filtering' => json_encode([['field' => 'effective_status', 'operator' => 'IN', 'value' => ['ACTIVE']]]),
+            'limit' => 200,
+        ];
+
+        do {
+            $response = Http::withToken($token)
+                ->retry(3, 200)
+                ->get($url, $params)
+                ->throw();
+
+            $count += count($response->json('data', []));
+            $url = $response->json('paging.next');
+            $params = [];
+        } while ($url !== null);
+
+        return $count;
+    }
+
+    /** Máximo de días por ventana en `/{page_id}/insights` (ver docblock de getPageOrganicMetrics). */
+    private const PAGE_INSIGHTS_MAX_WINDOW_DAYS = 90;
+
+    /**
+     * Métricas orgánicas de la página (no pautadas): seguidores actuales,
+     * vistas de contenido e interacciones. Independiente de
+     * getCampaignInsights() — usa el Graph API de Página (FB_PAGE_ID), no
+     * el de cuenta publicitaria.
+     *
+     * Dos particularidades de esta edge, confirmadas en vivo contra la
+     * cuenta real (ninguna documentada de forma obvia por Meta):
+     *  1. Exige un **Page Access Token**, no el System User token tal cual
+     *     — usarlo directo devuelve `(#190) This method must be called
+     *     with a Page Access Token`, que antes se malinterpretaba como
+     *     "token expirado". Por eso se intercambia vía `getPageAccessToken()`.
+     *  2. `since`/`until` no pueden abarcar más de ~93 días por llamada
+     *     (`error_subcode 1504016`, "Intervalo de tiempo demasiado
+     *     amplio") — a diferencia de la Marketing API, que sí acepta el
+     *     rango de 3 años por defecto sin problema. Por eso el rango se
+     *     parte en ventanas de PAGE_INSIGHTS_MAX_WINDOW_DAYS y se hace una
+     *     llamada por ventana, acumulando los resultados.
      */
     public function getPageOrganicMetrics(string $startDate, string $endDate): array
     {
         $pageId = config('services.facebook_ads.page_id');
         $version = config('services.facebook_ads.api_version');
-        $token = config('services.facebook_ads.system_user_token');
+        $systemUserToken = config('services.facebook_ads.system_user_token');
 
-        $seguidoresActuales = (int) Http::withToken($token)
+        $seguidoresActuales = (int) Http::withToken($systemUserToken)
             ->retry(3, 200)
             ->get("https://graph.facebook.com/{$version}/{$pageId}", ['fields' => 'followers_count'])
             ->throw()
             ->json('followers_count', 0);
 
+        $pageToken = $this->getPageAccessToken($pageId, $version, $systemUserToken);
         $porDia = [];
 
         foreach (self::PAGE_INSIGHTS_METRICS as $metric) {
-            $response = Http::withToken($token)
-                ->retry(3, 200)
-                ->get("https://graph.facebook.com/{$version}/{$pageId}/insights", [
-                    'metric' => $metric,
-                    'period' => 'day',
-                    'since' => $startDate,
-                    'until' => $endDate,
-                ])
-                ->throw();
+            foreach ($this->windowsOf90Days($startDate, $endDate) as [$since, $until]) {
+                $response = Http::withToken($pageToken)
+                    ->retry(3, 200)
+                    ->get("https://graph.facebook.com/{$version}/{$pageId}/insights", [
+                        'metric' => $metric,
+                        'period' => 'day',
+                        'since' => $since,
+                        'until' => $until,
+                    ])
+                    ->throw();
 
-            $values = collect($response->json('data.0.values', []));
+                $values = collect($response->json('data.0.values', []));
 
-            foreach ($values as $point) {
-                $fecha = substr((string) ($point['end_time'] ?? ''), 0, 10);
-                $porDia[$fecha][$metric] = is_array($point['value'] ?? null)
-                    ? array_sum($point['value'])
-                    : (int) ($point['value'] ?? 0);
+                foreach ($values as $point) {
+                    $fecha = substr((string) ($point['end_time'] ?? ''), 0, 10);
+                    $porDia[$fecha][$metric] = is_array($point['value'] ?? null)
+                        ? array_sum($point['value'])
+                        : (int) ($point['value'] ?? 0);
+                }
             }
         }
 
         $serie = collect($porDia)
             ->map(fn (array $valores, string $fecha) => [
                 'fecha' => $fecha,
-                'seguidores' => $valores['page_fans'] ?? 0,
                 'vistas' => $valores['page_views_total'] ?? 0,
                 'interacciones' => $valores['page_post_engagements'] ?? 0,
             ])
@@ -201,37 +277,52 @@ class FacebookAdsService implements DataSourceInterface
 
         return [
             'seguidores_actuales' => $seguidoresActuales,
-            'seguidores_inicio_rango' => $serie->first()['seguidores'] ?? null,
-            'crecimiento_pct' => $this->crecimientoPct($serie),
             'vistas_contenido_total' => $serie->sum('vistas'),
             'interacciones_total' => $serie->sum('interacciones'),
-            'tendencia_seguidores' => $serie->map(fn (array $d) => ['fecha' => $d['fecha'], 'seguidores' => $d['seguidores']])->all(),
             'por_dia' => $serie->all(),
         ];
     }
 
     /**
-     * % de crecimiento de seguidores entre el primer y último punto de la
-     * serie diaria del rango. Null si no hay serie o el punto inicial es 0
-     * (para evitar división por cero).
+     * Parte [startDate, endDate] en ventanas consecutivas de máximo
+     * PAGE_INSIGHTS_MAX_WINDOW_DAYS días (ver límite de la Page Insights
+     * API en el docblock de getPageOrganicMetrics).
      *
-     * @param  \Illuminate\Support\Collection<int, array{fecha: string, seguidores: int, vistas: int, interacciones: int}>  $serie
+     * @return array<int, array{0: string, 1: string}>
      */
-    private function crecimientoPct($serie): ?float
+    private function windowsOf90Days(string $startDate, string $endDate): array
     {
-        $inicio = $serie->first()['seguidores'] ?? null;
-        $fin = $serie->last()['seguidores'] ?? null;
+        $windows = [];
+        $cursor = Carbon::parse($startDate);
+        $end = Carbon::parse($endDate);
 
-        if (! $inicio) {
-            return null;
+        while ($cursor->lte($end)) {
+            $windowEnd = $cursor->copy()->addDays(self::PAGE_INSIGHTS_MAX_WINDOW_DAYS - 1)->min($end);
+            $windows[] = [$cursor->toDateString(), $windowEnd->toDateString()];
+            $cursor = $windowEnd->copy()->addDay();
         }
 
-        return round((($fin - $inicio) / $inicio) * 100, 2);
+        return $windows;
     }
 
-    /** Detecta si la excepción HTTP corresponde a un token OAuth expirado/inválido (código 190). */
+    /**
+     * Intercambia el System User token por un Page Access Token, requerido
+     * por la edge `/{page_id}/insights` (ver docblock de
+     * getPageOrganicMetrics). El System User debe tener asignado el activo
+     * de la página con el rol correspondiente en Meta Business Suite.
+     */
+    private function getPageAccessToken(string $pageId, string $version, string $systemUserToken): string
+    {
+        return (string) Http::withToken($systemUserToken)
+            ->retry(3, 200)
+            ->get("https://graph.facebook.com/{$version}/{$pageId}", ['fields' => 'access_token'])
+            ->throw()
+            ->json('access_token');
+    }
+
+    /** Detecta si la excepción HTTP corresponde específicamente a un token OAuth expirado/inválido (código 190). */
     private function isOAuthError(Throwable $e): bool
     {
-        return str_contains($e->getMessage(), 'OAuthException') || str_contains($e->getMessage(), '"code":190');
+        return str_contains($e->getMessage(), '"code":190') || str_contains($e->getMessage(), '(#190)');
     }
 }

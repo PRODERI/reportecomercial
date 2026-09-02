@@ -4,6 +4,7 @@ namespace App\Livewire\Dashboard;
 
 use App\Models\DataSnapshot;
 use App\Support\DataSourceRegistry;
+use Illuminate\Contracts\View\View;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 
@@ -41,7 +42,7 @@ class Landing extends Component
             ->all();
     }
 
-    public function render()
+    public function render(): View
     {
         return view('livewire.dashboard.landing');
     }

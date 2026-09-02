@@ -9,6 +9,8 @@ interface DataSourceInterface
      * Debe devolver el esquema común (sección 1.4 del CLAUDE.md) y nunca
      * dejar escapar una excepción: cualquier fallo se captura internamente
      * y se refleja en el campo "status"/"error_message" del array devuelto.
+     *
+     * @return array{source: string, extracted_at: string, period: array{start: string, end: string}, status: string, error_message: string|null, data: array<string, mixed>}
      */
     public function extract(string $startDate, string $endDate): array;
 

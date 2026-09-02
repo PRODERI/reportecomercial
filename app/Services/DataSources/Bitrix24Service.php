@@ -5,6 +5,7 @@ namespace App\Services\DataSources;
 use App\Contracts\DataSourceInterface;
 use App\Support\SecretMasker;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -80,7 +81,17 @@ class Bitrix24Service implements DataSourceInterface
                         'vendedor_id' => $d['ASSIGNED_BY_ID'] ?? null,
                         'valor' => (float) ($d['OPPORTUNITY'] ?? 0),
                         'moneda' => $d['CURRENCY_ID'] ?? null,
-                        'fecha_cierre' => $d['CLOSEDATE'] ?? null,
+                        // Bitrix24 devuelve DATE_CREATE/CLOSEDATE como ISO8601
+                        // completo con la zona horaria del servidor donde corre la
+                        // cuenta (ej. "2025-05-27T03:00:00+03:00" — no es UTC, es
+                        // la zona configurada en el portal). Truncar el string a lo
+                        // bruto daría la fecha vista DESDE esa zona, no desde
+                        // Bogotá: un cierre a las 02:00 en +03:00 ya es el día
+                        // anterior en America/Bogota (UTC-05:00, 8h de diferencia).
+                        // Por eso se convierte explícitamente antes de quedarse solo
+                        // con la fecha.
+                        'fecha_creacion' => $this->normalizeDate($d['DATE_CREATE'] ?? null),
+                        'fecha_cierre' => $this->normalizeDate($d['CLOSEDATE'] ?? null),
                         'origen_id' => $d['SOURCE_ID'] ?? null,
                     ])->values()->all(),
                     'productos_vendidos' => $productRows,
@@ -140,7 +151,7 @@ class Bitrix24Service implements DataSourceInterface
                     '>=CLOSEDATE' => $startDate,
                     '<=CLOSEDATE' => $endDate,
                 ],
-                'select' => ['ID', 'TITLE', 'STAGE_ID', 'ASSIGNED_BY_ID', 'OPPORTUNITY', 'CURRENCY_ID', 'CLOSEDATE', 'SOURCE_ID'],
+                'select' => ['ID', 'TITLE', 'STAGE_ID', 'ASSIGNED_BY_ID', 'OPPORTUNITY', 'CURRENCY_ID', 'DATE_CREATE', 'CLOSEDATE', 'SOURCE_ID'],
                 'start' => $start,
             ])->throw();
 
@@ -203,5 +214,21 @@ class Bitrix24Service implements DataSourceInterface
             ->get('crm.status.list', ['filter' => ['ENTITY_ID' => 'SOURCE']])
             ->throw()
             ->json('result', []);
+    }
+
+    /**
+     * Convierte un timestamp ISO8601 de Bitrix24 (en la zona horaria del
+     * servidor del portal) a la fecha en America/Bogota, y se queda solo
+     * con "YYYY-MM-DD" — el negocio opera en hora Colombia, así que todo
+     * el dashboard (KPIs, agrupaciones por día/mes) debe basarse en esa
+     * fecha, no en la del servidor de Bitrix24.
+     */
+    private function normalizeDate(?string $raw): ?string
+    {
+        if ($raw === null) {
+            return null;
+        }
+
+        return Carbon::parse($raw)->setTimezone('America/Bogota')->toDateString();
     }
 }

@@ -2,9 +2,11 @@
 
 namespace App\Providers;
 
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
@@ -33,6 +35,12 @@ class AppServiceProvider extends ServiceProvider
     protected function configureDefaults(): void
     {
         Date::use(CarbonImmutable::class);
+
+        // Único gate de autorización del proyecto (2 roles: admin/lector,
+        // ver CLAUDE.md sección 0): protege la ruta de gestión de usuarios,
+        // la única funcionalidad restringida — el resto del dashboard lo ve
+        // cualquier usuario autenticado por igual.
+        Gate::define('admin', fn (User $user) => $user->isAdmin());
 
         // HTTPS obligatorio en producción (Fase 4, sección "Seguridad" del
         // CLAUDE.md): fuerza que todas las URLs generadas (rutas, assets)

@@ -3,6 +3,7 @@
 use App\Contracts\DataSourceInterface;
 use App\Jobs\RefreshDataSourceJob;
 use App\Models\DataSnapshot;
+use App\Support\DataSourceRegistry;
 
 class WorkingDataSource implements DataSourceInterface
 {
@@ -56,7 +57,7 @@ beforeEach(function () {
 });
 
 it('persists an ok snapshot when extract succeeds', function () {
-    (new RefreshDataSourceJob('working', '2026-01-01', '2026-01-31'))->handle(app(App\Support\DataSourceRegistry::class));
+    (new RefreshDataSourceJob('working', '2026-01-01', '2026-01-31'))->handle(app(DataSourceRegistry::class));
 
     $snapshot = DataSnapshot::latestForSource('working')->first();
 
@@ -66,7 +67,7 @@ it('persists an ok snapshot when extract succeeds', function () {
 });
 
 it('persists an error snapshot instead of throwing when the source contract is violated', function () {
-    (new RefreshDataSourceJob('broken', '2026-01-01', '2026-01-31'))->handle(app(App\Support\DataSourceRegistry::class));
+    (new RefreshDataSourceJob('broken', '2026-01-01', '2026-01-31'))->handle(app(DataSourceRegistry::class));
 
     $snapshot = DataSnapshot::latestForSource('broken')->first();
 
@@ -76,7 +77,7 @@ it('persists an error snapshot instead of throwing when the source contract is v
 });
 
 it('does nothing when the source is not active in config', function () {
-    (new RefreshDataSourceJob('does_not_exist', '2026-01-01', '2026-01-31'))->handle(app(App\Support\DataSourceRegistry::class));
+    (new RefreshDataSourceJob('does_not_exist', '2026-01-01', '2026-01-31'))->handle(app(DataSourceRegistry::class));
 
     expect(DataSnapshot::where('source', 'does_not_exist')->count())->toBe(0);
 });

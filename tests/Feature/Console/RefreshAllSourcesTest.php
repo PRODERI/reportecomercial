@@ -1,14 +1,17 @@
 <?php
 
 use App\Jobs\RefreshDataSourceJob;
+use App\Services\DataSources\Bitrix24Service;
+use App\Services\DataSources\FacebookAdsService;
+use App\Services\DataSources\GoogleAnalyticsService;
 use Illuminate\Support\Facades\Queue;
 
 it('dispatches one job per active source and none for disabled sources', function () {
     config([
         'sources' => [
-            'bitrix24' => ['enabled' => true, 'service' => App\Services\DataSources\Bitrix24Service::class, 'refresh_schedule' => '06:00'],
-            'ga4' => ['enabled' => false, 'service' => App\Services\DataSources\GoogleAnalyticsService::class, 'refresh_schedule' => '06:00'],
-            'facebook_ads' => ['enabled' => true, 'service' => App\Services\DataSources\FacebookAdsService::class, 'refresh_schedule' => '06:00'],
+            'bitrix24' => ['enabled' => true, 'service' => Bitrix24Service::class, 'refresh_schedule' => '06:00'],
+            'ga4' => ['enabled' => false, 'service' => GoogleAnalyticsService::class, 'refresh_schedule' => '06:00'],
+            'facebook_ads' => ['enabled' => true, 'service' => FacebookAdsService::class, 'refresh_schedule' => '06:00'],
         ],
     ]);
 

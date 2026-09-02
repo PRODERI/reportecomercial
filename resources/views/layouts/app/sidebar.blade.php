@@ -49,6 +49,15 @@
                         </flux:sidebar.item>
                     </flux:sidebar.group>
                 @endif
+
+                {{-- Solo admin: gestión de usuarios (registro público deshabilitado). --}}
+                @can('admin')
+                    <flux:sidebar.group :heading="__('Administración')" class="grid">
+                        <flux:sidebar.item icon="users" :href="route('users.index')" :current="request()->routeIs('users.index')" wire:navigate>
+                            {{ __('Usuarios') }}
+                        </flux:sidebar.item>
+                    </flux:sidebar.group>
+                @endcan
             </flux:sidebar.nav>
 
             <flux:spacer />

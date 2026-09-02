@@ -20,6 +20,15 @@ trait FiltersDateRange
     public string $hasta = '';
 
     /**
+     * Preset seleccionado en el "Ver:" (select del header de cada vista
+     * filtrada). 'todo' es especial: su rango depende de los datos
+     * disponibles, así que cada componente lo resuelve con su propio
+     * `verTodoElPeriodoXxx()` (que ya conoce el min/max de su dataset) en
+     * vez de una fórmula de calendario fija como los demás presets.
+     */
+    public string $preset = 'todo';
+
+    /**
      * Inicializa desde/hasta al rango completo disponible en los datos,
      * para que "Todo el período" sea el estado por defecto al entrar.
      */
@@ -31,8 +40,31 @@ trait FiltersDateRange
 
     public function verTodoElPeriodo(?string $earliest, ?string $latest): void
     {
+        $this->preset = 'todo';
         $this->desde = (string) $earliest;
         $this->hasta = (string) $latest;
+    }
+
+    /**
+     * Aplica un preset de calendario fijo (mes actual/anterior, últimos N
+     * días), calculado siempre respecto a hoy — a diferencia de 'todo',
+     * estos no dependen del dataset de la vista.
+     */
+    public function aplicarPresetCalendario(string $preset): void
+    {
+        $this->preset = $preset;
+        $hoy = Carbon::today();
+
+        [$this->desde, $this->hasta] = match ($preset) {
+            'mes_actual' => [$hoy->copy()->startOfMonth()->toDateString(), $hoy->copy()->endOfMonth()->toDateString()],
+            'mes_anterior' => [
+                $hoy->copy()->subMonthNoOverflow()->startOfMonth()->toDateString(),
+                $hoy->copy()->subMonthNoOverflow()->endOfMonth()->toDateString(),
+            ],
+            'ultimos_7' => [$hoy->copy()->subDays(6)->toDateString(), $hoy->toDateString()],
+            'ultimos_30' => [$hoy->copy()->subDays(29)->toDateString(), $hoy->toDateString()],
+            default => [$this->desde, $this->hasta],
+        };
     }
 
     /**
@@ -62,6 +94,6 @@ trait FiltersDateRange
             return 0;
         }
 
-        return Carbon::parse($this->desde)->diffInDays(Carbon::parse($this->hasta)) + 1;
+        return (int) Carbon::parse($this->desde)->diffInDays(Carbon::parse($this->hasta)) + 1;
     }
 }

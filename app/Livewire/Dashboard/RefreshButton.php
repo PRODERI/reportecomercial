@@ -5,6 +5,8 @@ namespace App\Livewire\Dashboard;
 use App\Jobs\RefreshDataSourceJob;
 use App\Models\DataSnapshot;
 use App\Support\DataSourceRegistry;
+use Illuminate\Contracts\View\View;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Component;
 
@@ -52,6 +54,7 @@ class RefreshButton extends Component
         if (RateLimiter::tooManyAttempts($key, self::MAX_ATTEMPTS)) {
             $seconds = RateLimiter::availableIn($key);
             $this->throttleMessage = "Ya se actualizaron los datos recientemente. Intenta de nuevo en {$seconds}s.";
+            $this->dispatch('notify', type: 'warning', message: $this->throttleMessage);
 
             return;
         }
@@ -71,6 +74,14 @@ class RefreshButton extends Component
         // consulta de checkStatus() coincida con el formato de `created_at`
         // en SQLite (toIso8601String() usa "T" y rompería el orden lexicográfico).
         $this->startedAt = now()->format('Y-m-d H:i:s');
+
+        if ($this->refreshing) {
+            // Modal de SweetAlert2 con contador (ver resources/js/notifications.js),
+            // se mantiene abierto hasta que checkStatus() despache el 'notify'
+            // de resultado — no tiene timeout propio porque no sabemos de
+            // antemano cuánto van a tardar las APIs externas.
+            $this->dispatch('loading-start', message: 'Actualizando datos…');
+        }
     }
 
     private function rateLimiterKey(): string
@@ -101,10 +112,37 @@ class RefreshButton extends Component
         if ($refreshedCount >= $activeSourceNames->count()) {
             $this->refreshing = false;
             $this->dispatch('data-refreshed');
+            $this->notificarResultado($activeSourceNames);
         }
     }
 
-    public function render()
+    /**
+     * Notifica el resultado del refresh vía SweetAlert2 (evento `notify`,
+     * escuchado globalmente en resources/js/notifications.js). Si alguna
+     * fuente terminó en `error`, se avisa como advertencia en vez de éxito
+     * — el usuario no debería asumir que todo se actualizó bien solo
+     * porque el botón dejó de girar.
+     *
+     * @param  Collection<int, string>  $activeSourceNames
+     */
+    private function notificarResultado($activeSourceNames): void
+    {
+        $conError = DataSnapshot::query()
+            ->whereIn('source', $activeSourceNames)
+            ->where('created_at', '>=', $this->startedAt)
+            ->where('status', 'error')
+            ->pluck('source');
+
+        if ($conError->isNotEmpty()) {
+            $this->dispatch('notify', type: 'warning', message: 'Se actualizó, pero con errores en: '.$conError->implode(', ').'.');
+
+            return;
+        }
+
+        $this->dispatch('notify', type: 'success', message: 'Datos actualizados correctamente.');
+    }
+
+    public function render(): View
     {
         return view('livewire.dashboard.refresh-button');
     }
