@@ -1,5 +1,5 @@
 # CLAUDE.md — Dashboard Modular Multi-Fuente (GA4 + Bitrix24 + Facebook Ads)
-## Versión Laravel + SQLite (reemplaza la versión Python/Flask)
+## Versión Laravel + MySQL (reemplaza la versión Python/Flask; migrado de SQLite a MySQL el 2026-09-03)
 
 > Documento de handoff para Claude Code. Ejecutar fase por fase, en orden. Cada fase termina con un criterio de aceptación verificable.
 
@@ -7,15 +7,17 @@
 
 ## 0. CONTEXTO DEL PROYECTO
 
-**Cambio de arquitectura respecto a la versión anterior:** este proyecto se construye ahora en **Laravel + SQLite**, y se **despliega en un servidor en línea** (no es una app de escritorio local). Esto elimina la restricción de empaquetado tipo `.exe`/PyInstaller/NativePHP que aplicaba a la versión anterior — el usuario accede al dashboard vía navegador a una URL, como cualquier aplicación web Laravel estándar.
+**Cambio de arquitectura respecto a la versión anterior:** este proyecto se construye ahora en **Laravel + MySQL**, y se **despliega en un servidor en línea** (no es una app de escritorio local). Esto elimina la restricción de empaquetado tipo `.exe`/PyInstaller/NativePHP que aplicaba a la versión anterior — el usuario accede al dashboard vía navegador a una URL, como cualquier aplicación web Laravel estándar.
+
+**Migración de base de datos (2026-09-03):** el proyecto arrancó sobre SQLite (Fases 0-6) y se migró a **MySQL** a pedido del usuario, ya con datos reales en producción (snapshots de Bitrix24/GA4/Facebook Ads, usuario admin, metas de ventas). Migración ejecutada preservando IDs vía conexión secundaria `sqlite_old` apuntando al `database/database.sqlite` original, en orden FK-safe (`roles` → `users` → `model_has_roles` → `data_snapshots` → `sales_goals`), con `FOREIGN_KEY_CHECKS=0` durante la carga. Verificado post-migración: conteos de filas coinciden, payload JSON de `data_snapshots` legible vía Eloquent, usuario admin conserva su rol, login/dashboard responden 200 contra la app ya apuntando a MySQL. **Nota importante:** `phpunit.xml` mantiene `DB_CONNECTION=sqlite` con `DB_DATABASE=:memory:` para los tests — esto es intencional (SQLite en memoria es rápido y aislado para testing) y NO debe cambiarse a MySQL; la suite de tests es independiente de la base de datos real de la aplicación.
 
 **Objetivo:** aplicación web Laravel que consolida datos de Google Analytics 4, Bitrix24 CRM y Facebook Marketing API en un dashboard con sidebar, alojada en servidor propio, con botón de actualización manual + refresco programado diario.
 
 **Restricciones y decisiones confirmadas:**
-- Stack: **Laravel (última LTS estable) + SQLite** como base de datos.
+- Stack: **Laravel (última LTS estable) + MySQL** como base de datos (migrado de SQLite el 2026-09-03, ver nota arriba).
 - Despliegue: **VPS propio** (confirmado) — configuración manual de Nginx/Apache + PHP-FPM + Supervisor (colas) + cron único (scheduler). Ver Fase 5.
 - Como la app ahora es accesible por URL (no un ejecutable local), **se requiere autenticación**. El proyecto ya trae instalado el starter kit de **Laravel Fortify + Flux UI** (no Breeze) con 2FA y passkeys — se mantiene este stack en vez de migrar a Breeze, ya que está funcional y es más completo. Toda referencia a "Breeze" en este documento debe leerse como "Fortify + Flux" salvo que se indique lo contrario.
-- **Roles de acceso (revisado 2026-09-02 — reemplaza la decisión original de "sin roles"):** 2 roles vía **Spatie `laravel-permission`** (a pedido explícito del usuario): `admin` y `lector`. Todos los usuarios autenticados —sin importar el rol— ven las 3 fuentes de datos completas (esa parte de la decisión original se mantiene: no hay restricciones por fuente). La única diferencia entre roles es **administrativa, no de datos**: solo `admin` puede crear usuarios nuevos (`/usuarios`, protegida con `Gate::define('admin', ...)` + middleware `can:admin`, y doblemente validada dentro del propio componente Livewire). El **registro público está deshabilitado** (`Features::registration()` removido de `config/fortify.php`) — la única forma de crear cuentas es que un admin lo haga desde `/usuarios`. La **página raíz `/` es el login**: un usuario ya autenticado que la visite es redirigido a `/dashboard`. El primer usuario `admin` lo crea `database/seeders/DatabaseSeeder.php` (credenciales vía `.env`: `ADMIN_EMAIL`/`ADMIN_PASSWORD`).
+- **Roles de acceso (revisado 2026-09-02 — reemplaza la decisión original de "sin roles"):** 2 roles vía **Spatie `laravel-permission`** (a pedido explícito del usuario): `admin` y `lector`. Todos los usuarios autenticados —sin importar el rol— ven las 3 fuentes de datos completas (esa parte de la decisión original se mantiene: no hay restricciones por fuente). La única diferencia entre roles es **administrativa, no de datos**: solo `admin` puede crear usuarios nuevos (`/usuarios`, protegida con `Gate::define('admin', ...)` + middleware `can:admin`, y doblemente validada dentro del propio componente Livewire). El **registro público está deshabilitado** (`Features::registration()` removido de `config/fortify.php`) — la única forma de crear cuentas es que un admin lo haga desde `/usuarios`. La **página raíz `/` es el login**: un usuario ya autenticado que la visite es redirigido a `/dashboard`. El primer usuario `admin` lo crea `database/seeders/DatabaseSeeder.php` (credenciales fijadas directamente en el seeder desde 2026-09-03 — ya no dependen de `.env`, para que siempre cree el mismo usuario admin real del proyecto).
 - Arquitectura de **fuentes de datos plug-in**: agregar o quitar una fuente debe requerir crear una clase de servicio + una línea de configuración, nunca tocar el núcleo (Controllers, Jobs, Views).
 - Credenciales nunca hardcodeadas — `.env` + `config/services.php`.
 - Cada fuente debe poder fallar de forma aislada sin tumbar el dashboard completo.
@@ -23,8 +25,8 @@
 
 **Stack técnico:**
 - Backend: Laravel 11+, PHP 8.3+
-- Base de datos: SQLite (`database/database.sqlite`)
-- Colas/Jobs: Laravel Queue (driver `database`, sobre la misma SQLite, para no depender de Redis si el servidor es modesto)
+- Base de datos: MySQL (migrado de SQLite el 2026-09-03; base `infocomercial`)
+- Colas/Jobs: Laravel Queue (driver `database`, sobre la misma base MySQL, para no depender de Redis si el servidor es modesto)
 - Scheduler: Laravel Task Scheduling (`routes/console.php` en Laravel 11) + entrada de cron único en el servidor (`* * * * * php artisan schedule:run`)
 - Autenticación: **Laravel Fortify + Flux UI** (ya instalado en el proyecto, incluye 2FA y passkeys)
 - Frontend: **Livewire 3** (componentes reactivos) + Blade + Tailwind CSS (vía Vite) + Chart.js (integrado en Livewire vía eventos JS / `wire:ignore` para el canvas, ya que Chart.js no es reactivo por naturaleza)
@@ -90,7 +92,7 @@ Estructura equivalente al JSON anterior, ahora persistida como fila en la tabla 
 
 ---
 
-## 2. MODELO DE DATOS (SQLite / Eloquent)
+## 2. MODELO DE DATOS (MySQL / Eloquent — migrado de SQLite el 2026-09-03)
 
 ### 2.1 Migración: `data_snapshots`
 
@@ -110,7 +112,7 @@ Schema::create('data_snapshots', function (Blueprint $table) {
 });
 ```
 
-**Nota de diseño (histórico confirmado, ver sección 6):** a diferencia del MVP original de "solo último snapshot", se conserva **una fila por cada refresh** — cada ejecución de `RefreshDataSourceJob` hace `DataSnapshot::create(...)` en vez de `updateOrCreate()`. El dashboard siempre consulta el más reciente por fuente con `DataSnapshot::where('source', $source)->latest('extracted_at')->first()`. Esto habilita análisis de tendencia futuro sin rediseñar el esquema. Monitorear el tamaño de `database.sqlite` en Fase 5 (backup + posible poda de snapshots antiguos si crece demasiado — no implementado en el MVP, dejar como nota operativa).
+**Nota de diseño (histórico confirmado, ver sección 6):** a diferencia del MVP original de "solo último snapshot", se conserva **una fila por cada refresh** — cada ejecución de `RefreshDataSourceJob` hace `DataSnapshot::create(...)` en vez de `updateOrCreate()`. El dashboard siempre consulta el más reciente por fuente con `DataSnapshot::where('source', $source)->latest('extracted_at')->first()`. Esto habilita análisis de tendencia futuro sin rediseñar el esquema. Monitorear el crecimiento de la tabla en MySQL (backup + posible poda de snapshots antiguos si crece demasiado — no implementado en el MVP, dejar como nota operativa).
 
 ### 2.2 Modelo `DataSnapshot`
 ```php
@@ -171,7 +173,7 @@ app/
 config/
 └── sources.php                       # activar/desactivar fuentes, credenciales referenciadas desde .env
 database/
-├── database.sqlite
+├── database.sqlite                   # legado, ya no usado por la app (ver migración a MySQL en sección 0); conservado como backup del histórico pre-migración
 └── migrations/
 routes/
 ├── web.php                           # rutas de los componentes Livewire full-page + auth de Fortify
@@ -344,11 +346,11 @@ Cubierto con tests en `tests/Feature/Support/SecretMaskerTest.php` (enmascarado 
 1. Confirmar con el usuario: ¿VPS propio (requiere configurar Nginx/Apache + PHP-FPM + Supervisor manualmente), o un panel tipo Laravel Forge/Ploi (automatiza gran parte de esto)?
 2. Configurar Supervisor para mantener corriendo `php artisan queue:work` de forma persistente (reinicio automático si el proceso muere).
 3. Configurar la entrada única de cron: `* * * * * php artisan schedule:run >> /dev/null 2>&1`.
-4. `php artisan migrate --force` en despliegue (SQLite: verificar permisos de escritura del archivo `database.sqlite` y de la carpeta contenedora para el usuario del proceso web).
+4. `php artisan migrate --force` en despliegue (MySQL: verificar que el usuario de BD configurado en `.env` tenga permisos sobre la base de datos de producción; ya no aplica la restricción de permisos de archivo de SQLite tras la migración del 2026-09-03).
 5. Variables de entorno de producción (`.env` en el servidor, nunca versionado), `APP_ENV=production`, `APP_DEBUG=false` (crítico — nunca exponer stack traces en la URL pública).
-6. Backup periódico del archivo SQLite (al ser un solo archivo, un cronjob simple de copia a otro directorio/bucket es suficiente para el MVP).
+6. Backup periódico de la base de datos MySQL (`mysqldump` vía cronjob a otro directorio/bucket es suficiente para el MVP).
 
-**Criterio de aceptación:** dashboard accesible vía URL pública con HTTPS, login funcional, refresh manual y programado funcionando en el servidor real, `APP_DEBUG=false` confirmado, backup de SQLite corriendo.
+**Criterio de aceptación:** dashboard accesible vía URL pública con HTTPS, login funcional, refresh manual y programado funcionando en el servidor real, `APP_DEBUG=false` confirmado, backup de MySQL corriendo.
 
 **Skills/herramientas Claude Code:** `devops-deployment-production`.
 

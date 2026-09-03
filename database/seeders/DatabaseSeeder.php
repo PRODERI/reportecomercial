@@ -17,21 +17,21 @@ class DatabaseSeeder extends Seeder
      * entrada posible ahora que el registro público está deshabilitado
      * (Features::registration() removido de config/fortify.php).
      *
-     * Credenciales configurables vía .env (ADMIN_EMAIL/ADMIN_PASSWORD);
-     * si no se definen, usa un default solo apto para desarrollo local.
+     * Credenciales fijadas aquí (no dependen de .env) para que el
+     * seeder siempre cree el mismo usuario admin real del proyecto.
      */
     public function run(): void
     {
         Role::findOrCreate('admin');
         Role::findOrCreate('lector');
 
-        $email = env('ADMIN_EMAIL', 'admin@example.com');
+        $email = 'coordinadordatos@proderi.com';
 
         $admin = User::firstOrCreate(
             ['email' => $email],
             [
                 'name' => 'Administrador',
-                'password' => env('ADMIN_PASSWORD', 'password'),
+                'password' => 'CambiaEstaClave123!',
                 'email_verified_at' => now(),
             ]
         );
