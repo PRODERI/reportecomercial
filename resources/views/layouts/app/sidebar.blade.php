@@ -42,7 +42,7 @@
                     </flux:sidebar.group>
                 @endif
 
-                @if (config('sources.bitrix24.enabled'))
+                @if (config('sources.crm_acoficum.enabled'))
                     <flux:sidebar.group :heading="__('Ventas')" class="grid">
                         <flux:sidebar.item :href="route('ventas.rendimiento-comercial')" :current="request()->routeIs('ventas.rendimiento-comercial')" wire:navigate>
                             {{ __('Rendimiento Comercial') }}

@@ -23,7 +23,7 @@ class Landing extends Component
     public function mount(DataSourceRegistry $registry): void
     {
         $labels = [
-            'bitrix24' => ['label' => 'Ventas (Bitrix24)', 'route' => 'ventas.rendimiento-comercial'],
+            'crm_acoficum' => ['label' => 'Ventas (CRM Acoficum)', 'route' => 'ventas.rendimiento-comercial'],
             'ga4' => ['label' => 'Google Analytics', 'route' => 'ga4.resumen'],
             'facebook_ads' => ['label' => 'Facebook', 'route' => 'facebook.resumen'],
         ];

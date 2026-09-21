@@ -8,7 +8,7 @@
 
     @if (! $snapshot)
         <flux:callout icon="information-circle" color="zinc">
-            Todavía no se ha ejecutado un refresh para Bitrix24. Usa "Actualizar datos" en el menú lateral.
+            Todavía no se ha ejecutado un refresh para el CRM de ventas. Usa "Actualizar datos" en el menú lateral.
         </flux:callout>
     @elseif ($snapshot->status === 'error')
         <flux:callout icon="exclamation-triangle" color="red" heading="Error en la última actualización">

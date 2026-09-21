@@ -10,7 +10,7 @@ beforeEach(function () {
     $this->actingAs(User::factory()->create());
 
     DataSnapshot::create([
-        'source' => 'bitrix24',
+        'source' => 'crm_acoficum',
         'extracted_at' => now(),
         'status' => 'ok',
         'error_message' => null,
@@ -86,7 +86,7 @@ it('scopes the monthly trend and year-end projection to the current calendar yea
     // tendencia con un solo mes al acotar el filtro. "Año en curso" es el
     // tercer y definitivo criterio, y no depende de ningún filtro.
     DataSnapshot::create([
-        'source' => 'bitrix24',
+        'source' => 'crm_acoficum',
         // Posterior al snapshot del beforeEach, para que latestForSource() lo elija.
         'extracted_at' => now()->addMinute(),
         'status' => 'ok',
