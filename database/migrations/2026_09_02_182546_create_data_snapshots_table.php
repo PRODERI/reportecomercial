@@ -13,7 +13,7 @@ return new class extends Migration
     {
         Schema::create('data_snapshots', function (Blueprint $table) {
             $table->id();
-            $table->string('source'); // 'bitrix24' | 'ga4' | 'facebook_ads'
+            $table->string('source'); // 'crm_acoficum' | 'bitrix24' (legado) | 'ga4' | 'facebook_ads'
             $table->timestamp('extracted_at');
             $table->string('status'); // 'ok' | 'error' | 'partial'
             $table->text('error_message')->nullable();

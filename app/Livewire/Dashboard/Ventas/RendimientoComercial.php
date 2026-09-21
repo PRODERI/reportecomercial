@@ -15,8 +15,10 @@ use Livewire\Component;
 
 /**
  * Ventas — Rendimiento Comercial: la vista más compleja del dashboard,
- * construida sobre el snapshot de Bitrix24 (negociaciones ganadas,
- * vendedores, orígenes, productos). Especificación visual completa y
+ * construida sobre el snapshot del CRM de ventas (`crm_acoficum` — Krayin
+ * CRM, reemplazo de Bitrix24 desde 2026-09-21; ver `CrmAcoficumService`):
+ * negociaciones ganadas, vendedores, orígenes, productos. Especificación
+ * visual completa y
  * decisiones de alcance acordadas con el usuario en CLAUDE.md sección 6.1
  * (Meta Comercial como KPI + panel de configuración con persistencia en
  * `sales_goals`).
@@ -36,7 +38,7 @@ use Livewire\Component;
  * "Año en curso" resuelve ambos problemas sin depender de ningún filtro.
  *
  * IMPORTANTE — por qué el histórico crudo NO es una propiedad pública: con
- * varios años de negociaciones de Bitrix24, `negociaciones_ganadas` y
+ * varios años de negociaciones del CRM, `negociaciones_ganadas` y
  * `productos_vendidos` pueden crecer a miles de filas. Livewire serializa
  * TODAS las propiedades públicas en cada request, y eso revienta el límite
  * de payload de Livewire (1MB) apenas hay histórico real
@@ -72,7 +74,7 @@ class RendimientoComercial extends Component
 
     public function mount(): void
     {
-        $this->snapshot = DataSnapshot::latestForSource('bitrix24')->first();
+        $this->snapshot = DataSnapshot::latestForSource('crm_acoficum')->first();
 
         $fechas = collect($this->negociaciones())->pluck('fecha_cierre')->filter();
         $this->initDateRange($fechas->min(), $fechas->max());
@@ -132,7 +134,7 @@ class RendimientoComercial extends Component
         $this->productosCache = null;
         $this->vendedoresPorIdCache = null;
         $this->origenesPorIdCache = null;
-        $this->snapshot = DataSnapshot::latestForSource('bitrix24')->first();
+        $this->snapshot = DataSnapshot::latestForSource('crm_acoficum')->first();
         $this->pushChartData();
     }
 

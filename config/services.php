@@ -41,6 +41,12 @@ return [
         'won_stage_id' => env('BITRIX24_WON_STAGE_ID', 'C13:WON'),
     ],
 
+    'crm_acoficum' => [
+        'base_url' => env('CRM_ACOFICUM_BASE_URL'),
+        'token' => env('CRM_ACOFICUM_API_TOKEN'),
+        'currency' => env('CRM_ACOFICUM_CURRENCY', 'COP'),
+    ],
+
     'ga4' => [
         'property_id' => env('GA4_PROPERTY_ID'),
         'service_account_path' => env('GA4_SERVICE_ACCOUNT_PATH'),
