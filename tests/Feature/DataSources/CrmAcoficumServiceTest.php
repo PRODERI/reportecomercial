@@ -48,6 +48,7 @@ it('extracts and normalizes crm_acoficum data into the common schema', function 
     expect($result['data']['negociaciones_ganadas'][0]['moneda'])->toBe('COP');
     expect($result['data']['negociaciones_ganadas'][0]['fecha_creacion'])->toBe('2026-01-01');
     expect($result['data']['negociaciones_ganadas'][0]['fecha_cierre'])->toBe('2026-01-15');
+    expect($result['data']['negociaciones_ganadas'][0]['fecha_venta'])->toBeNull();
     expect($result['data']['negociaciones_ganadas'][0]['origen_id'])->toBe('Página Web');
     expect($result['data']['productos_vendidos'][0]['producto'])->toBe('Membresía');
     expect($result['data']['origenes'][0])->toBe(['id' => 'Página Web', 'nombre' => 'Página Web']);
@@ -55,6 +56,33 @@ it('extracts and normalizes crm_acoficum data into the common schema', function 
     Http::assertSent(fn ($request) => $request['stage_code'] === 'won'
         && $request['date_field'] === 'closed_at'
         && $request->hasHeader('Authorization', 'Bearer testtoken'));
+});
+
+it('extracts fecha_venta from custom_fields, separate from closed_at', function () {
+    Http::fake([
+        '*api/reports/leads*' => Http::response([
+            'data' => [
+                [
+                    'id' => 100,
+                    'title' => 'Deal 1',
+                    'value' => 500000,
+                    'closed_at' => '2026-01-15T00:00:00+00:00',
+                    'created_at' => '2026-01-01T00:00:00+00:00',
+                    'source' => 'Página Web',
+                    'stage_code' => 'won',
+                    'owner' => ['id' => 1, 'name' => 'Daniel Arroyo'],
+                    'products' => [],
+                    'custom_fields' => ['fecha_venta' => '2026-09-03'],
+                ],
+            ],
+            'meta' => ['current_page' => 1, 'last_page' => 1],
+        ]),
+    ]);
+
+    $result = (new CrmAcoficumService)->extract('2026-01-01', '2026-01-31');
+
+    expect($result['data']['negociaciones_ganadas'][0]['fecha_venta'])->toBe('2026-09-03');
+    expect($result['data']['negociaciones_ganadas'][0]['fecha_cierre'])->toBe('2026-01-15');
 });
 
 it('pages through the reporting API until the last page is exhausted', function () {

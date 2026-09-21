@@ -23,8 +23,11 @@ use Livewire\Component;
  * (Meta Comercial como KPI + panel de configuración con persistencia en
  * `sales_goals`).
  *
- * Todo lo filtrable por $desde/$hasta opera sobre `fecha_cierre`, EXCEPTO
- * la "Tendencia de ingresos mensuales" y la "Proyección de cierre de año":
+ * Todo lo filtrable por $desde/$hasta opera sobre `fecha_venta` (fecha real
+ * de venta migrada de Bitrix24, con `fecha_cierre` como respaldo si faltara
+ * — ver `negociaciones()`), EXCEPTO `tiempoPromedioCierre()` (mide
+ * velocidad de pipeline con `fecha_cierre` a propósito) y la "Tendencia de
+ * ingresos mensuales"/"Proyección de cierre de año":
  * esas dos siempre muestran enero-diciembre del AÑO EN CURSO (`now()->year`),
  * sin importar el filtro Desde/Hasta ni "todo el histórico". Historial de
  * esta decisión (2026-09-02, dos ajustes en el mismo día):
@@ -76,21 +79,38 @@ class RendimientoComercial extends Component
     {
         $this->snapshot = DataSnapshot::latestForSource('crm_acoficum')->first();
 
-        $fechas = collect($this->negociaciones())->pluck('fecha_cierre')->filter();
+        $fechas = collect($this->negociaciones())->pluck('fecha_venta')->filter();
         $this->initDateRange($fechas->min(), $fechas->max());
 
         $this->metaAno = (int) now()->format('Y');
         $this->metaMes = (int) now()->format('n');
     }
 
-    /** @return array<int, array<string, mixed>> Histórico completo, sin filtrar. */
+    /**
+     * @return array<int, array<string, mixed>> Histórico completo, sin filtrar.
+     *
+     * Todo lo que filtra o suma por fecha usa `fecha_venta` (la fecha real
+     * de venta, custom field migrado de Bitrix24), no `fecha_cierre` (cuándo
+     * cambió la etapa en el CRM, que puede no coincidir con cuándo se
+     * cobró/facturó) — ver conversación 2026-09-21/22. Se normaliza acá, en
+     * un solo lugar, con `fecha_cierre` como respaldo para negociaciones
+     * viejas migradas de Bitrix24 que nunca tuvieron `fecha_venta`
+     * diligenciada: así ninguna negociación ganada desaparece del reporte,
+     * solo cae al dato menos preciso que haya disponible.
+     */
     private function negociaciones(): array
     {
         if ($this->negociacionesCache !== null) {
             return $this->negociacionesCache;
         }
 
-        return $this->negociacionesCache = $this->snapshot?->payload['negociaciones_ganadas'] ?? [];
+        return $this->negociacionesCache = collect($this->snapshot?->payload['negociaciones_ganadas'] ?? [])
+            ->map(function (array $negociacion) {
+                $negociacion['fecha_venta'] = $negociacion['fecha_venta'] ?? $negociacion['fecha_cierre'] ?? null;
+
+                return $negociacion;
+            })
+            ->all();
     }
 
     /** @return array<int, array<string, mixed>> */
@@ -140,7 +160,7 @@ class RendimientoComercial extends Component
 
     public function verTodoElPeriodoVentas(): void
     {
-        $fechas = collect($this->negociaciones())->pluck('fecha_cierre')->filter();
+        $fechas = collect($this->negociaciones())->pluck('fecha_venta')->filter();
         $this->verTodoElPeriodo($fechas->min(), $fechas->max());
         $this->pushChartData();
     }
@@ -172,7 +192,7 @@ class RendimientoComercial extends Component
     #[Computed]
     public function negociacionesFiltradas(): Collection
     {
-        return $this->filterByDate(collect($this->negociaciones()), 'fecha_cierre');
+        return $this->filterByDate(collect($this->negociaciones()), 'fecha_venta');
     }
 
     #[Computed]
@@ -189,6 +209,12 @@ class RendimientoComercial extends Component
         return $count > 0 ? $this->ingresoTotal / $count : 0.0;
     }
 
+    /**
+     * A diferencia del resto de esta clase, esta métrica usa `fecha_cierre`
+     * (cuándo cambió la etapa a Ganado en el CRM) a propósito, no
+     * `fecha_venta`: mide velocidad de pipeline (creación → cierre en el
+     * CRM), un concepto distinto de cuándo se registró la venta/pago.
+     */
     #[Computed]
     public function tiempoPromedioCierre(): ?float
     {
@@ -214,7 +240,7 @@ class RendimientoComercial extends Component
 
         $ingresoPrevio = collect($this->negociaciones())
             ->filter(function (array $d) use ($prevDesde, $prevHasta) {
-                $fecha = substr((string) ($d['fecha_cierre'] ?? ''), 0, 10);
+                $fecha = substr((string) ($d['fecha_venta'] ?? ''), 0, 10);
 
                 return $fecha !== '' && $fecha >= $prevDesde && $fecha <= $prevHasta;
             })
@@ -305,8 +331,8 @@ class RendimientoComercial extends Component
         $nombres = [1 => 'lunes', 2 => 'martes', 3 => 'miércoles', 4 => 'jueves', 5 => 'viernes', 6 => 'sábado', 7 => 'domingo'];
 
         $totales = $this->negociacionesFiltradas
-            ->filter(fn (array $d) => filled($d['fecha_cierre'] ?? null))
-            ->groupBy(fn (array $d) => Carbon::parse($d['fecha_cierre'])->isoWeekday())
+            ->filter(fn (array $d) => filled($d['fecha_venta'] ?? null))
+            ->groupBy(fn (array $d) => Carbon::parse($d['fecha_venta'])->isoWeekday())
             ->map(fn (Collection $grupo) => (float) $grupo->sum('valor'));
 
         return collect($nombres)->map(fn (string $nombre, int $iso) => [
@@ -320,8 +346,8 @@ class RendimientoComercial extends Component
     public function tendenciaDiaria(): Collection
     {
         return $this->negociacionesFiltradas
-            ->filter(fn (array $d) => filled($d['fecha_cierre'] ?? null))
-            ->groupBy(fn (array $d) => substr($d['fecha_cierre'], 0, 10))
+            ->filter(fn (array $d) => filled($d['fecha_venta'] ?? null))
+            ->groupBy(fn (array $d) => substr($d['fecha_venta'], 0, 10))
             ->map(fn (Collection $grupo, string $fecha) => ['fecha' => $fecha, 'ingreso' => (float) $grupo->sum('valor')])
             ->sortKeys()
             ->values();
@@ -357,8 +383,8 @@ class RendimientoComercial extends Component
         $anoActual = (int) now()->format('Y');
 
         return collect($this->negociaciones())
-            ->filter(fn (array $d) => filled($d['fecha_cierre'] ?? null) && (int) substr($d['fecha_cierre'], 0, 4) === $anoActual)
-            ->groupBy(fn (array $d) => substr($d['fecha_cierre'], 0, 7))
+            ->filter(fn (array $d) => filled($d['fecha_venta'] ?? null) && (int) substr($d['fecha_venta'], 0, 4) === $anoActual)
+            ->groupBy(fn (array $d) => substr($d['fecha_venta'], 0, 7))
             ->map(fn (Collection $grupo, string $mes) => [
                 'mes' => $mes,
                 'mes_label' => $this->mesLabel($mes),

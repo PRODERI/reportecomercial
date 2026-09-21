@@ -125,3 +125,65 @@ it('resets the date range to the full available period', function () {
     expect($component->get('desde'))->toBe('2026-01-15');
     expect($component->get('hasta'))->toBe('2026-01-20');
 });
+
+it('filtra y suma por fecha_venta, no por fecha_cierre, cuando ambas estan presentes y difieren', function () {
+    // Deal 1 se cerro en el CRM el 15 de enero (fecha_cierre) pero la venta
+    // real se registro el 3 de septiembre (fecha_venta) — ver conversacion
+    // 2026-09-21/22: closed_at/fecha_cierre no siempre coincide con cuando
+    // se cobro/factura la venta.
+    DataSnapshot::create([
+        'source' => 'crm_acoficum',
+        'extracted_at' => now()->addMinute(),
+        'status' => 'ok',
+        'error_message' => null,
+        'payload' => [
+            'vendedores' => [
+                ['id' => '1', 'nombre' => 'Daniel Arroyo', 'activo' => true],
+            ],
+            'origenes' => [],
+            'negociaciones_ganadas' => [
+                ['id' => '200', 'vendedor_id' => '1', 'valor' => 700000, 'fecha_creacion' => '2026-01-01', 'fecha_cierre' => '2026-01-15', 'fecha_venta' => '2026-09-03', 'origen_id' => 'WEB'],
+            ],
+            'productos_vendidos' => [],
+        ],
+    ]);
+
+    // Si el filtro usara fecha_cierre, este rango (enero) traeria el deal;
+    // si usa fecha_venta (septiembre), no deberia aparecer.
+    $enero = Livewire::test(RendimientoComercial::class)
+        ->set('desde', '2026-01-01')
+        ->set('hasta', '2026-01-31');
+
+    expect($enero->instance()->ingresoTotal)->toBe(0.0);
+
+    $septiembre = Livewire::test(RendimientoComercial::class)
+        ->set('desde', '2026-09-01')
+        ->set('hasta', '2026-09-30');
+
+    expect($septiembre->instance()->ingresoTotal)->toBe(700000.0);
+});
+
+it('usa fecha_cierre como respaldo cuando fecha_venta viene vacia', function () {
+    // Negociaciones viejas migradas de Bitrix24 que nunca tuvieron
+    // fecha_venta diligenciada no deben desaparecer del reporte.
+    DataSnapshot::create([
+        'source' => 'crm_acoficum',
+        'extracted_at' => now()->addMinute(),
+        'status' => 'ok',
+        'error_message' => null,
+        'payload' => [
+            'vendedores' => [],
+            'origenes' => [],
+            'negociaciones_ganadas' => [
+                ['id' => '300', 'vendedor_id' => '1', 'valor' => 250000, 'fecha_creacion' => '2026-03-01', 'fecha_cierre' => '2026-03-10', 'fecha_venta' => null, 'origen_id' => 'WEB'],
+            ],
+            'productos_vendidos' => [],
+        ],
+    ]);
+
+    $component = Livewire::test(RendimientoComercial::class)
+        ->set('desde', '2026-03-01')
+        ->set('hasta', '2026-03-31');
+
+    expect($component->instance()->ingresoTotal)->toBe(250000.0);
+});

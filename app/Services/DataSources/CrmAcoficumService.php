@@ -96,6 +96,15 @@ class CrmAcoficumService implements DataSourceInterface
                 'moneda' => $moneda,
                 'fecha_creacion' => $this->dateOnly($l['created_at'] ?? null),
                 'fecha_cierre' => $this->dateOnly($l['closed_at'] ?? null),
+                /**
+                 * Fecha real de venta (custom field `fecha_venta` migrado de
+                 * Bitrix24), no `closed_at` — ver conversación 2026-09-21/22.
+                 * `closed_at` es cuándo cambió la etapa en el CRM, que puede
+                 * no coincidir con cuándo se cobró/facturó la venta.
+                 * `RendimientoComercial` filtra y suma por este campo, con
+                 * `fecha_cierre` como respaldo si viniera vacío.
+                 */
+                'fecha_venta' => $this->dateOnly($l['custom_fields']['fecha_venta'] ?? null),
                 'origen_id' => $l['source'] ?? null,
             ])->values()->all();
 
