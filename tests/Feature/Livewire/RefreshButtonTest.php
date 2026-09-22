@@ -3,7 +3,7 @@
 use App\Jobs\RefreshDataSourceJob;
 use App\Livewire\Dashboard\RefreshButton;
 use App\Models\DataSnapshot;
-use App\Services\DataSources\Bitrix24Service;
+use App\Services\DataSources\CrmAcoficumService;
 use App\Services\DataSources\FacebookAdsService;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
@@ -12,7 +12,7 @@ use Livewire\Livewire;
 beforeEach(function () {
     config([
         'sources' => [
-            'bitrix24' => ['enabled' => true, 'service' => Bitrix24Service::class, 'refresh_schedule' => '06:00'],
+            'crm_acoficum' => ['enabled' => true, 'service' => CrmAcoficumService::class, 'refresh_schedule' => '06:00'],
             'facebook_ads' => ['enabled' => true, 'service' => FacebookAdsService::class, 'refresh_schedule' => '06:00'],
         ],
     ]);
@@ -43,7 +43,7 @@ it('stops refreshing, emits data-refreshed and notifies success once every activ
         ->assertSet('refreshing', true);
 
     // Simula que los jobs en cola ya corrieron y persistieron sus snapshots.
-    DataSnapshot::create(['source' => 'bitrix24', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null, 'payload' => []]);
+    DataSnapshot::create(['source' => 'crm_acoficum', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null, 'payload' => []]);
     DataSnapshot::create(['source' => 'facebook_ads', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null, 'payload' => []]);
 
     $component->call('checkStatus')
@@ -59,7 +59,7 @@ it('notifies a warning instead of success when a source ended in error', functio
         ->call('refresh')
         ->assertSet('refreshing', true);
 
-    DataSnapshot::create(['source' => 'bitrix24', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null, 'payload' => []]);
+    DataSnapshot::create(['source' => 'crm_acoficum', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null, 'payload' => []]);
     DataSnapshot::create(['source' => 'facebook_ads', 'extracted_at' => now(), 'status' => 'error', 'error_message' => 'boom', 'payload' => []]);
 
     $component->call('checkStatus')
@@ -93,7 +93,7 @@ it('does not stop refreshing while some active sources are still missing a fresh
         ->call('refresh')
         ->assertSet('refreshing', true);
 
-    DataSnapshot::create(['source' => 'bitrix24', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null, 'payload' => []]);
+    DataSnapshot::create(['source' => 'crm_acoficum', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null, 'payload' => []]);
 
     $component->call('checkStatus')
         ->assertSet('refreshing', true)

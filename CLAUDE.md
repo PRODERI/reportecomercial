@@ -1,4 +1,4 @@
-# CLAUDE.md — Dashboard Modular Multi-Fuente (GA4 + Bitrix24 + Facebook Ads)
+# CLAUDE.md — Dashboard Modular Multi-Fuente (GA4 + CRM Acoficum + Facebook Ads)
 ## Versión Laravel + MySQL (reemplaza la versión Python/Flask; migrado de SQLite a MySQL el 2026-09-03)
 
 > Documento de handoff para Claude Code. Ejecutar fase por fase, en orden. Cada fase termina con un criterio de aceptación verificable.
@@ -11,7 +11,9 @@
 
 **Migración de base de datos (2026-09-03):** el proyecto arrancó sobre SQLite (Fases 0-6) y se migró a **MySQL** a pedido del usuario, ya con datos reales en producción (snapshots de Bitrix24/GA4/Facebook Ads, usuario admin, metas de ventas). Migración ejecutada preservando IDs vía conexión secundaria `sqlite_old` apuntando al `database/database.sqlite` original, en orden FK-safe (`roles` → `users` → `model_has_roles` → `data_snapshots` → `sales_goals`), con `FOREIGN_KEY_CHECKS=0` durante la carga. Verificado post-migración: conteos de filas coinciden, payload JSON de `data_snapshots` legible vía Eloquent, usuario admin conserva su rol, login/dashboard responden 200 contra la app ya apuntando a MySQL. **Nota importante:** `phpunit.xml` mantiene `DB_CONNECTION=sqlite` con `DB_DATABASE=:memory:` para los tests — esto es intencional (SQLite en memoria es rápido y aislado para testing) y NO debe cambiarse a MySQL; la suite de tests es independiente de la base de datos real de la aplicación.
 
-**Objetivo:** aplicación web Laravel que consolida datos de Google Analytics 4, Bitrix24 CRM y Facebook Marketing API en un dashboard con sidebar, alojada en servidor propio, con botón de actualización manual + refresco programado diario.
+**Objetivo:** aplicación web Laravel que consolida datos de Google Analytics 4, CRM Acoficum (Krayin) y Facebook Marketing API en un dashboard con sidebar, alojada en servidor propio, con botón de actualización manual + refresco programado diario.
+
+**Cambio de CRM (2026-09-21 / 2026-09-22):** ACOFICUM dejó de usar **Bitrix24** y migró a **Krayin CRM** (self-hosted, proyecto `laravel-crm`), expuesto en este proyecto como la fuente `crm_acoficum` vía `CrmAcoficumService`. El conector de Bitrix24 se mantuvo temporalmente deshabilitado y el **2026-09-22 se eliminó por completo del proyecto** a pedido del usuario: la cuenta de Bitrix24 quedó inoperante ("Cuota del disco excedida", HTTP 403) y su tarjeta en el panel de inicio generaba una alerta de error permanente. Se borraron `Bitrix24Service`, su test, y las entradas de `config/sources.php`, `config/services.php`, `.env` y `.env.example`. **Toda referencia a Bitrix24 en el resto de este documento es histórica** — describe cómo se construyó el conector original, no el estado actual del código. Los snapshots históricos con `source = 'bitrix24'` siguen en `data_snapshots` (ver sección 2.1); no se muestran en ninguna vista porque el dashboard solo recorre las fuentes activas de `config/sources.php`.
 
 **Restricciones y decisiones confirmadas:**
 - Stack: **Laravel (última LTS estable) + MySQL** como base de datos (migrado de SQLite el 2026-09-03, ver nota arriba).
@@ -36,22 +38,23 @@
 
 ## 1. ALCANCE DE DATOS POR FUENTE (sin cambios respecto al plan original)
 
-### 1.1 Bitrix24 (referencia: ya existe implementación equivalente en Power BI de ACOFICUM, usar mismos criterios de negocio)
+### 1.1 CRM Acoficum — Krayin CRM (fuente `crm_acoficum`, reemplazó a Bitrix24 el 2026-09-21)
 
-Extraer vía REST webhook (`crm.deal.list`, `crm.deal.productrows.get`, `crm.deal.category.list`, `user.get`):
+Krayin no trae una API REST propia para Leads (solo `api/user`) ni expone los custom fields en su `LeadResource` interno, así que el consumo **no** es contra la API de fábrica, sino contra un **endpoint de solo lectura construido a medida dentro de la instalación de Krayin**: `GET /api/reports/leads`, autenticado con Sanctum (ver `app/Http/Controllers/Api/LeadReportController.php` y `App\Console\Commands\IssueApiToken` en el repo de Krayin; el token se emite con `php artisan crm:api-token <email>`, nunca a mano).
 
-| Entidad | Endpoint Bitrix24 | Campos clave |
-|---|---|---|
-| Vendedores | `user.get` | `ID`, `NAME`, `LAST_NAME`, `ACTIVE`, `WORK_POSITION` |
-| Negociaciones ganadas | `crm.deal.list` | `ID`, `TITLE`, `STAGE_ID` (filtrar `WON`), `CATEGORY_ID=13`, `ASSIGNED_BY_ID`, `OPPORTUNITY`, `CURRENCY_ID`, `DATE_CREATE`, `CLOSEDATE`, `SOURCE_ID` — `DATE_CREATE` se agregó sobre la lista original para poder calcular "Tiempo Promedio de Cierre" en Rendimiento Comercial (sección 6.1) |
-| Productos vendidos | `crm.deal.productrows.get` (por `DEAL_ID` de negociaciones ganadas) | `PRODUCT_NAME`, `PRICE`, `QUANTITY`, `PRODUCT_ID` |
-| Orígenes | `SOURCE_ID` del deal + `crm.status.list` (`entityId=SOURCE`) para el label legible | `STATUS_ID`, `NAME` |
+| Parámetro de `GET /api/reports/leads` | Valor que envía `CrmAcoficumService` |
+|---|---|
+| `from` / `to` | Rango de fechas del refresh |
+| `date_field` | `closed_at` — el criterio de negocio es "cerradas dentro del rango" |
+| `stage_code` | `won` — código reservado de Krayin, estable frente a renombrar la etiqueta de la etapa en Settings > Pipelines |
+| `per_page` / `page` | `200` (máximo que valida el controller) + paginación hasta agotar `meta.last_page` |
 
-**Reglas de negocio (heredadas del modelo Power BI existente):**
-- Filtrar siempre por `CATEGORY_ID = 13` (embudo de ventas ACOFICUM).
-- "Ganada" = `STAGE_ID` que contenga `WON` (verificar el stage exacto del pipeline 13 con `crm.dealcategory.stage.list`).
-- Vendedor = `ASSIGNED_BY_ID` resuelto contra `user.get`.
-- Productos: requiere llamada adicional por cada deal ganado. Usar el método `batch` de Bitrix24 (`/batch.json`) para no exceder 2 req/seg — implementar con `Http::pool()` de Laravel respetando el límite.
+**Reglas de negocio:**
+- "Ganada" = `stage_code = won`. Se filtra en el servidor de Krayin, no en PHP.
+- Vendedor = `owner.id` / `owner.name` del lead.
+- **Origen**: Krayin no expone un id numérico para el origen en esta API (solo el nombre), así que se usa el propio nombre como identificador — igual de estable para agrupar y ya legible para mostrar.
+- **`fecha_venta` (custom field) es la fecha de negocio, no `closed_at`.** `closed_at` es cuándo cambió la etapa en el CRM, que puede no coincidir con cuándo se cobró/facturó. `Ventas/RendimientoComercial` filtra y suma por `fecha_venta`, con `fecha_cierre` como respaldo para negociaciones viejas migradas del CRM anterior que nunca la tuvieron diligenciada (así ninguna negociación ganada desaparece del reporte, solo cae al dato menos preciso disponible). Excepción deliberada: `tiempoPromedioCierre()` sí usa `fecha_cierre`, porque mide velocidad de pipeline.
+- Credenciales: `CRM_ACOFICUM_BASE_URL`, `CRM_ACOFICUM_API_TOKEN`, `CRM_ACOFICUM_CURRENCY` (default `COP`).
 
 ### 1.2 Google Analytics 4 (GA4 Data API)
 - Autenticación: Service Account (JSON key), acceso de lectura otorgado en Admin → Property Access Management del property GA4.
@@ -81,7 +84,7 @@ Estructura equivalente al JSON anterior, ahora persistida como fila en la tabla 
 
 ```json
 {
-  "source": "bitrix24 | ga4 | facebook_ads",
+  "source": "crm_acoficum | ga4 | facebook_ads",
   "extracted_at": "ISO 8601 timestamp",
   "period": {"start": "YYYY-MM-DD", "end": "YYYY-MM-DD"},
   "status": "ok | error | partial",
@@ -101,7 +104,7 @@ Tabla única que almacena el último snapshot de cada fuente (y opcionalmente hi
 ```php
 Schema::create('data_snapshots', function (Blueprint $table) {
     $table->id();
-    $table->string('source'); // 'bitrix24' | 'ga4' | 'facebook_ads'
+    $table->string('source'); // 'crm_acoficum' | 'ga4' | 'facebook_ads'
     $table->timestamp('extracted_at');
     $table->string('status'); // 'ok' | 'error' | 'partial'
     $table->text('error_message')->nullable();
@@ -144,7 +147,7 @@ app/
 │   └── DataSourceInterface.php      # equivalente a base_source.py
 ├── Services/
 │   └── DataSources/
-│       ├── Bitrix24Service.php
+│       ├── CrmAcoficumService.php
 │       ├── GoogleAnalyticsService.php
 │       └── FacebookAdsService.php
 ├── Support/
@@ -219,9 +222,9 @@ tests/
 4. `config/sources.php`:
 ```php
 return [
-    'bitrix24' => [
-        'enabled' => env('SOURCE_BITRIX24_ENABLED', true),
-        'service' => \App\Services\DataSources\Bitrix24Service::class,
+    'crm_acoficum' => [
+        'enabled' => env('SOURCE_CRM_ACOFICUM_ENABLED', true),
+        'service' => \App\Services\DataSources\CrmAcoficumService::class,
         'refresh_schedule' => '06:00',
     ],
     'ga4' => [
@@ -236,7 +239,7 @@ return [
     ],
 ];
 ```
-5. `.env.example` con placeholders: `BITRIX24_WEBHOOK_URL`, `GA4_PROPERTY_ID`, `GA4_SERVICE_ACCOUNT_PATH`, `FB_SYSTEM_USER_TOKEN`, `FB_AD_ACCOUNT_ID`.
+5. `.env.example` con placeholders: `CRM_ACOFICUM_BASE_URL`, `CRM_ACOFICUM_API_TOKEN`, `GA4_PROPERTY_ID`, `GA4_SERVICE_ACCOUNT_PATH`, `FB_SYSTEM_USER_TOKEN`, `FB_AD_ACCOUNT_ID`.
 6. Migración de `data_snapshots` (sección 2.1).
 
 **Criterio de aceptación:** `php artisan migrate` corre sin error, `php artisan serve` levanta la app, login (Fortify) funcional, tabla `data_snapshots` existe. Pendiente de esta fase: pasos 3-6 (dependencias de fuentes, `config/sources.php`, `.env.example`, migración `data_snapshots`) — el resto ya está completo.
@@ -268,11 +271,11 @@ interface DataSourceInterface
 
 ### **FASE 2 — Conectores de datos (Services)**
 
-#### 2.1 Bitrix24 (`app/Services/DataSources/Bitrix24Service.php`)
+#### 2.1 CRM Acoficum (`app/Services/DataSources/CrmAcoficumService.php`)
 - Implementa `DataSourceInterface`.
-- Métodos internos: `getWonDeals()`, `getProductRows(array $dealIds)`, `getUsers()`, `getSourcesCatalog()`.
-- Usar `Http::retry(3, 200)` (retry con backoff nativo de Laravel HTTP Client).
-- Batch requests de Bitrix24 vía `/batch.json`, respetando el límite de 2 req/seg (usar `Http::pool()` con throttling manual o `sleep()` controlado entre lotes).
+- Método público interno: `getWonLeads(string $startDate, string $endDate)` — pagina `GET /api/reports/leads` hasta agotar `meta.last_page`. Vendedores, orígenes, negociaciones y productos se derivan de esa misma respuesta, sin llamadas adicionales.
+- `validateConfig()` verifica que `CRM_ACOFICUM_BASE_URL` y `CRM_ACOFICUM_API_TOKEN` estén presentes.
+- Usar `Http::retry(3, 200)` (retry con backoff nativo de Laravel HTTP Client) + `timeout(30)`.
 - Normalizar salida al esquema común:
 ```json
 {
@@ -330,7 +333,7 @@ interface DataSourceInterface
 **Criterio de aceptación:** acceder al dashboard sin sesión iniciada redirige a login; intentar `POST /api/refresh` sin autenticar devuelve 401/419; logs no contienen tokens en texto plano.
 
 **Estado (2026-09-02): completada, con el punto 5 adaptado** — no existe `POST /api/refresh` (se omitió en Fase 3 por no haber necesidad de consumo externo confirmada; Livewire es la capa de interacción), así que el rate limiting se aplica directamente en `App\Livewire\Dashboard\RefreshButton::refresh()` vía `Illuminate\Support\Facades\RateLimiter` (1 refresh manual cada 300s por usuario/IP, con `$throttleMessage` expuesto a la vista si se excede) en vez de middleware `throttle` sobre una ruta. Implementado además:
-- `App\Support\SecretMasker`: enmascara el webhook de Bitrix24 y el token de Facebook Ads (`Str::mask($secret, '*', 4)`) en cualquier mensaje antes de loguearse o guardarse como `error_message`, evitando que una excepción de conexión (que suele incluir la URL completa, y con ella el token de Bitrix24 embebido) filtre credenciales en logs o en la UI.
+- `App\Support\SecretMasker`: enmascara el token de Facebook Ads y el token Sanctum del CRM Acoficum (`Str::mask($secret, '*', 4)`) en cualquier mensaje antes de loguearse o guardarse como `error_message`, evitando que una excepción de conexión (que suele incluir la URL completa junto con sus cabeceras o parámetros) filtre credenciales en logs o en la UI.
 - Canal de log dedicado `sources` (`config/logging.php`, driver `daily`, 14 días) usado por los 3 Services y por `RefreshDataSourceJob`, separado del log general de Laravel.
 - `AppServiceProvider::configureDefaults()` fuerza `URL::forceScheme('https')` cuando `app()->isProduction()`.
 - `.env` ya estaba en `.gitignore`; credenciales ya vía `env()` en `config/services.php` y `config/sources.php` desde su creación en Fases 0-2.
@@ -438,7 +441,7 @@ Schema::create('sales_goals', function (Blueprint $table) {
 ```
 El componente `Ventas/RendimientoComercial.php` calcula la meta del rango seleccionado sumando (o prorrateando) las metas mensuales de `sales_goals` que caen dentro del rango; si un mes no tiene meta configurada, usar un valor por defecto (a definir: 0, o la última meta mensual configurada — decidir al implementar).
 
-**Nota:** este prototipo de referencia usa datos reales de Bitrix24 (vendedores, orígenes, productos) — confirma que la normalización de datos de la sección 1.1/1.4 debe soportar exactamente estos agregados (ingreso por vendedor, por origen, por producto, por día/mes, tendencia diaria y mensual) al construir `Bitrix24Service::extract()` en Fase 2.
+**Nota:** este prototipo de referencia usa datos reales del CRM (vendedores, orígenes, productos) — confirma que la normalización de datos de la sección 1.1/1.4 debe soportar exactamente estos agregados (ingreso por vendedor, por origen, por producto, por día/mes, tendencia diaria y mensual) al construir `CrmAcoficumService::extract()` en Fase 2.
 
 **Criterio de aceptación:** dashboard funcional con datos reales de las 3 fuentes, navegación entre vistas sin recarga completa (`wire:navigate`), sidebar oculta/muestra grupos según fuentes activas, paleta institucional aplicada, textos explicativos presentes en cada bloque, botón de actualizar reactivo (estado de carga visible, resultado reflejado sin recargar la página), degradación elegante si una fuente falla (su bloque muestra estado de error sin romper el componente completo).
 
@@ -454,7 +457,7 @@ El componente `Ventas/RendimientoComercial.php` calcula la meta del rango selecc
   - Actualización 2026-09-02: en `Ventas/RendimientoComercial`, "Tendencia de ingresos mensuales" y "Proyección de cierre de año" **originalmente** usaban siempre el histórico completo sin filtrar (así lo especificaba el mockup aprobado en 6.1), pero el usuario pidió el cambio tras ver que un dato aislado meses antes del resto (ej. una sola negociación en mayo 2025 semanas antes de que arrancara la actividad real) producía un salto confuso en el gráfico. Ahora esas dos secciones también respetan `$desde`/`$hasta` como el resto de la vista — ya no hay excepción. Facebook Resumen/Detalle conservan el patrón "histórico completo sin filtrar" para su tendencia mensual de inversión (no se ha pedido el mismo cambio ahí).
   - Patrón de UI común a las 6 vistas: encabezado "Rango: X — Y", botón "Todo el período" (resetea al mínimo/máximo disponible) + inputs Desde/Hasta (`wire:model.live`).
 - **`GoogleAnalyticsService` se extendió** con un quinto reporte, `por_pagina` (dimensión `pagePath`, no estaba en las dimensiones base originales) para alimentar `Ga4/TopPaginas`.
-- **`Bitrix24Service` se extendió** agregando `DATE_CREATE` → `fecha_creacion` a `negociaciones_ganadas`, necesario para "Tiempo Promedio de Cierre".
+- **El conector del CRM expone `fecha_creacion`** en `negociaciones_ganadas`, necesario para "Tiempo Promedio de Cierre". (Originalmente se agregó sobre `Bitrix24Service`; `CrmAcoficumService` lo conserva mapeando `created_at`.)
 - **Ruta raíz `/` y roles:** ver el pivote documentado en sección 0 (login como página principal, roles admin/lector vía Spatie, registro público deshabilitado, gestión de usuarios en `/usuarios`).
 - **Regla de arquitectura descubierta en producción (2026-09-02) — bug real, no cosmético:** el histórico completo de cada fuente (`por_dia`, `por_campana`, `negociaciones_ganadas`, etc.) **nunca debe guardarse en una propiedad pública de un componente Livewire.** Livewire serializa TODAS las propiedades públicas en cada request (incluso para escribir un solo carácter en un input), y con suficiente histórico real acumulado (detectado primero en `Ga4/TopPaginas` con años de filas diarias por página) el payload superó el límite de 1MB de Livewire, tumbando la página con `Livewire\Exceptions\PayloadTooLargeException`. **Fix aplicado en las 6 vistas:** el snapshot (`public ?DataSnapshot $snapshot`) sí puede ser público — Livewire sincroniza los modelos Eloquent por su clave primaria y los re-consulta a la base de datos, no los serializa completos — pero el array crudo derivado de `$snapshot->payload` debe leerse desde un **método privado memoizado en una propiedad privada** (`private ?array $xCompletoCache = null; private function xCompleto(): array { ... }`), nunca desde `public array $xCompleto`. Verificado en vivo: el snapshot de Livewire de `Ga4/TopPaginas` bajó de >1.2MB a 353 bytes tras el fix. **Cualquier vista nueva que guarde un array potencialmente grande debe seguir este mismo patrón desde el inicio.**
 - Verificado manualmente: `npm run build` compila sin errores, y las 8 rutas nuevas (`/dashboard`, `/facebook/*`, `/ga4/*`, `/ventas/rendimiento-comercial`, `/usuarios`) responden `200` autenticado como admin, incluso sin datos cargados (estados vacíos). Cobertura de tests: `tests/Feature/Livewire/**` (Landing, Facebook×3, Ga4×2, Ventas, Users) — 77/79 tests del proyecto pasan (2 skipped preexistentes de passkeys, no relacionados).
@@ -466,7 +469,7 @@ El componente `Ventas/RendimientoComercial.php` calcula la meta del rango selecc
 
 ### **FASE 7 — Testing**
 **Tareas:**
-1. Tests unitarios por Service (`Bitrix24Service`, `GoogleAnalyticsService`, `FacebookAdsService`) usando `Http::fake()` para simular respuestas de las APIs sin llamadas reales.
+1. Tests unitarios por Service (`CrmAcoficumService`, `GoogleAnalyticsService`, `FacebookAdsService`) usando `Http::fake()` para simular respuestas de las APIs sin llamadas reales.
 2. Tests Livewire (`Livewire::test(RefreshButton::class)`) para el botón de actualizar: verificar que despacha los jobs correctos, que el estado `$refreshing` cambia apropiadamente, y casos autenticado/no autenticado en las rutas de los componentes full-page.
 3. Test del `DataSourceRegistry` confirmando que respeta `enabled/disabled` de `config/sources.php`.
 4. Test del comando `sources:refresh` confirmando que una fuente fallando no detiene las demás.

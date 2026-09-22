@@ -65,7 +65,7 @@ return [
             'replace_placeholders' => true,
         ],
 
-        // Canal dedicado a los conectores de fuentes de datos (Bitrix24,
+        // Canal dedicado a los conectores de fuentes de datos (CRM Acoficum,
         // GA4, Facebook Ads) y sus Jobs, separado del log general para
         // facilitar el diagnóstico de fallos de integración. Los mensajes
         // pasan siempre por App\Support\SecretMasker antes de loguearse.

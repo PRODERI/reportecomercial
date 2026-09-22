@@ -35,12 +35,6 @@ return [
         ],
     ],
 
-    'bitrix24' => [
-        'webhook_url' => env('BITRIX24_WEBHOOK_URL'),
-        'category_id' => env('BITRIX24_CATEGORY_ID', 13),
-        'won_stage_id' => env('BITRIX24_WON_STAGE_ID', 'C13:WON'),
-    ],
-
     'crm_acoficum' => [
         'base_url' => env('CRM_ACOFICUM_BASE_URL'),
         'token' => env('CRM_ACOFICUM_API_TOKEN'),

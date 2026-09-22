@@ -164,7 +164,7 @@ it('filtra y suma por fecha_venta, no por fecha_cierre, cuando ambas estan prese
 });
 
 it('usa fecha_cierre como respaldo cuando fecha_venta viene vacia', function () {
-    // Negociaciones viejas migradas de Bitrix24 que nunca tuvieron
+    // Negociaciones viejas migradas del CRM anterior que nunca tuvieron
     // fecha_venta diligenciada no deben desaparecer del reporte.
     DataSnapshot::create([
         'source' => 'crm_acoficum',

@@ -16,7 +16,7 @@ use Livewire\Component;
 /**
  * Ventas — Rendimiento Comercial: la vista más compleja del dashboard,
  * construida sobre el snapshot del CRM de ventas (`crm_acoficum` — Krayin
- * CRM, reemplazo de Bitrix24 desde 2026-09-21; ver `CrmAcoficumService`):
+ * CRM, única fuente de ventas desde 2026-09-21; ver `CrmAcoficumService`):
  * negociaciones ganadas, vendedores, orígenes, productos. Especificación
  * visual completa y
  * decisiones de alcance acordadas con el usuario en CLAUDE.md sección 6.1
@@ -24,7 +24,7 @@ use Livewire\Component;
  * `sales_goals`).
  *
  * Todo lo filtrable por $desde/$hasta opera sobre `fecha_venta` (fecha real
- * de venta migrada de Bitrix24, con `fecha_cierre` como respaldo si faltara
+ * de venta migrada del CRM anterior, con `fecha_cierre` como respaldo si faltara
  * — ver `negociaciones()`), EXCEPTO `tiempoPromedioCierre()` (mide
  * velocidad de pipeline con `fecha_cierre` a propósito) y la "Tendencia de
  * ingresos mensuales"/"Proyección de cierre de año":
@@ -90,11 +90,11 @@ class RendimientoComercial extends Component
      * @return array<int, array<string, mixed>> Histórico completo, sin filtrar.
      *
      * Todo lo que filtra o suma por fecha usa `fecha_venta` (la fecha real
-     * de venta, custom field migrado de Bitrix24), no `fecha_cierre` (cuándo
+     * de venta, custom field migrado del CRM anterior), no `fecha_cierre` (cuándo
      * cambió la etapa en el CRM, que puede no coincidir con cuándo se
      * cobró/facturó) — ver conversación 2026-09-21/22. Se normaliza acá, en
      * un solo lugar, con `fecha_cierre` como respaldo para negociaciones
-     * viejas migradas de Bitrix24 que nunca tuvieron `fecha_venta`
+     * viejas migradas del CRM anterior que nunca tuvieron `fecha_venta`
      * diligenciada: así ninguna negociación ganada desaparece del reporte,
      * solo cae al dato menos preciso que haya disponible.
      */

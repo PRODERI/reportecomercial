@@ -11,11 +11,10 @@ use Throwable;
 
 /**
  * Conector del CRM de ACOFICUM: Krayin CRM (self-hosted, proyecto `laravel-crm`),
- * reemplazo de Bitrix24 (ver `Bitrix24Service`, deshabilitado en
- * config/sources.php pero conservado por el histórico ya guardado).
+ * única fuente de datos de ventas desde 2026-09-21.
  *
  * Krayin no trae una API REST propia para Leads (solo `api/user`) ni expone
- * los custom fields migrados desde Bitrix24 en su `LeadResource` interno, así
+ * los custom fields migrados desde el CRM anterior en su `LeadResource` interno, así
  * que el consumo es contra un endpoint de solo lectura construido a medida
  * en esa instalación: `GET /api/reports/leads` (Sanctum, ver
  * `app/Http/Controllers/Api/LeadReportController.php` y
@@ -43,8 +42,7 @@ class CrmAcoficumService implements DataSourceInterface
     /**
      * Extrae las negociaciones ganadas (`stage_code=won`) cerradas dentro del
      * rango y las normaliza al esquema común (sección 1.4 del CLAUDE.md),
-     * con el mismo shape que produce Bitrix24Service para que
-     * `Ventas/RendimientoComercial` no tenga que distinguir el origen.
+     * con el shape que consume `Ventas/RendimientoComercial`.
      */
     public function extract(string $startDate, string $endDate): array
     {
@@ -97,8 +95,8 @@ class CrmAcoficumService implements DataSourceInterface
                 'fecha_creacion' => $this->dateOnly($l['created_at'] ?? null),
                 'fecha_cierre' => $this->dateOnly($l['closed_at'] ?? null),
                 /**
-                 * Fecha real de venta (custom field `fecha_venta` migrado de
-                 * Bitrix24), no `closed_at` — ver conversación 2026-09-21/22.
+                 * Fecha real de venta (custom field `fecha_venta` migrado del
+                 * CRM anterior), no `closed_at` — ver conversación 2026-09-21/22.
                  * `closed_at` es cuándo cambió la etapa en el CRM, que puede
                  * no coincidir con cuándo se cobró/facturó la venta.
                  * `RendimientoComercial` filtra y suma por este campo, con
@@ -153,8 +151,8 @@ class CrmAcoficumService implements DataSourceInterface
     /**
      * Lista todas las negociaciones ganadas (`stage_code=won`) cerradas
      * dentro del rango, paginando con `meta.last_page` hasta agotar los
-     * resultados. Filtra por `closed_at` (no `created_at`): "cerradas dentro
-     * del rango" es lo que Bitrix24Service también hacía sobre `CLOSEDATE`.
+     * resultados. Filtra por `closed_at` (no `created_at`): el criterio de
+     * negocio es "cerradas dentro del rango".
      */
     public function getWonLeads(string $startDate, string $endDate): array
     {
