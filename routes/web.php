@@ -1,5 +1,6 @@
 <?php
 
+use App\Livewire\Dashboard\Credenciales\Index as CredencialesIndex;
 use App\Livewire\Dashboard\Facebook\Detalle as FacebookDetalle;
 use App\Livewire\Dashboard\Facebook\Pagina as FacebookPagina;
 use App\Livewire\Dashboard\Facebook\Resumen as FacebookResumen;
@@ -32,6 +33,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // auth()->user()->isAdmin() por si alguien navega directo a la URL.
     Route::middleware('can:admin')->group(function () {
         Route::get('usuarios', UsersIndex::class)->name('users.index');
+
+        // Credenciales de las fuentes (tokens que caducan, ids, service
+        // account de GA4). Pisan a .env sin pasar por SSH ni config:cache.
+        Route::get('configuracion/credenciales', CredencialesIndex::class)->name('credentials.index');
     });
 });
 

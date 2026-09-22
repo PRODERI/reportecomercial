@@ -30,12 +30,18 @@ class SecretMasker
         return $message;
     }
 
-    /** @return array<int, string|null> */
+    /**
+     * Se resuelven vía `SourceCredentials` y no con `config()` directo: si el
+     * token vigente se cambió desde /configuracion/credenciales, es ESE el
+     * que puede aparecer en un mensaje de error, no el de `.env`.
+     *
+     * @return array<int, string|null>
+     */
     private static function secrets(): array
     {
         return [
-            config('services.facebook_ads.system_user_token'),
-            config('services.crm_acoficum.token'),
+            SourceCredentials::get('facebook_ads.system_user_token'),
+            SourceCredentials::get('crm_acoficum.token'),
         ];
     }
 }

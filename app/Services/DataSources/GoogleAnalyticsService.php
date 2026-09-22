@@ -4,6 +4,7 @@ namespace App\Services\DataSources;
 
 use App\Contracts\DataSourceInterface;
 use App\Support\SecretMasker;
+use App\Support\SourceCredentials;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -37,9 +38,9 @@ class GoogleAnalyticsService implements DataSourceInterface
      */
     public function validateConfig(): bool
     {
-        $path = config('services.ga4.service_account_path');
+        $path = SourceCredentials::get('ga4.service_account_path');
 
-        if (blank(config('services.ga4.property_id')) || blank($path)) {
+        if (blank(SourceCredentials::get('ga4.property_id')) || blank($path)) {
             return false;
         }
 
@@ -85,7 +86,7 @@ class GoogleAnalyticsService implements DataSourceInterface
         if (! $this->validateConfig()) {
             return array_merge($base, [
                 'status' => 'error',
-                'error_message' => 'Configuración de GA4 incompleta (GA4_PROPERTY_ID o service account inválidos).',
+                'error_message' => 'Configuración de GA4 incompleta: revisa el Property ID y el archivo de service account (Administración → Credenciales, o GA4_PROPERTY_ID / GA4_SERVICE_ACCOUNT_PATH en .env).',
                 'data' => [],
             ]);
         }
@@ -152,7 +153,7 @@ class GoogleAnalyticsService implements DataSourceInterface
      */
     private function getAccessToken(): string
     {
-        $credentials = $this->readCredentials(config('services.ga4.service_account_path'));
+        $credentials = $this->readCredentials(SourceCredentials::get('ga4.service_account_path'));
 
         $now = time();
         $header = $this->base64UrlEncode((string) json_encode(['alg' => 'RS256', 'typ' => 'JWT']));
@@ -187,7 +188,7 @@ class GoogleAnalyticsService implements DataSourceInterface
      */
     private function runReport(string $token, string $startDate, string $endDate, array $dimensions, array $metrics): array
     {
-        $propertyId = config('services.ga4.property_id');
+        $propertyId = SourceCredentials::get('ga4.property_id');
 
         $response = Http::withToken($token)
             ->retry(3, 200)

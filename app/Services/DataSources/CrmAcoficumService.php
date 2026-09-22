@@ -4,6 +4,7 @@ namespace App\Services\DataSources;
 
 use App\Contracts\DataSourceInterface;
 use App\Support\SecretMasker;
+use App\Support\SourceCredentials;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -35,8 +36,8 @@ class CrmAcoficumService implements DataSourceInterface
 
     public function validateConfig(): bool
     {
-        return filled(config('services.crm_acoficum.base_url'))
-            && filled(config('services.crm_acoficum.token'));
+        return filled(SourceCredentials::get('crm_acoficum.base_url'))
+            && filled(SourceCredentials::get('crm_acoficum.token'));
     }
 
     /**
@@ -55,14 +56,14 @@ class CrmAcoficumService implements DataSourceInterface
         if (! $this->validateConfig()) {
             return array_merge($base, [
                 'status' => 'error',
-                'error_message' => 'CRM_ACOFICUM_BASE_URL o CRM_ACOFICUM_API_TOKEN no están configurados.',
+                'error_message' => 'Falta la URL base o el token del CRM Acoficum (Administración → Credenciales, o CRM_ACOFICUM_BASE_URL / CRM_ACOFICUM_API_TOKEN en .env).',
                 'data' => [],
             ]);
         }
 
         try {
             $leads = $this->getWonLeads($startDate, $endDate);
-            $moneda = config('services.crm_acoficum.currency');
+            $moneda = SourceCredentials::get('crm_acoficum.currency');
 
             $vendedores = collect($leads)
                 ->filter(fn (array $l) => filled($l['owner']['id'] ?? null))
@@ -141,8 +142,8 @@ class CrmAcoficumService implements DataSourceInterface
     /** Cliente HTTP preconfigurado hacia la API de reportes de Krayin, con retry con backoff. */
     private function client(): PendingRequest
     {
-        return Http::baseUrl(rtrim((string) config('services.crm_acoficum.base_url'), '/').'/')
-            ->withToken((string) config('services.crm_acoficum.token'))
+        return Http::baseUrl(rtrim((string) SourceCredentials::get('crm_acoficum.base_url'), '/').'/')
+            ->withToken((string) SourceCredentials::get('crm_acoficum.token'))
             ->acceptJson()
             ->retry(3, 200)
             ->timeout(30);

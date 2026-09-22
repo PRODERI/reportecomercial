@@ -481,13 +481,31 @@ El componente `Ventas/RendimientoComercial.php` calcula la meta del rango selecc
 
 ---
 
+### **FASE 8 — Credenciales editables desde la UI (2026-09-22)**
+
+**Por qué existe:** hasta ahora las credenciales solo vivían en `.env`, así que rotar un token que caducó exigía SSH al VPS, editar el archivo, `php artisan config:cache` y —el paso que es fácil olvidar y el que causó el incidente del 2026-09-22— `php artisan queue:restart`, porque un worker de Supervisor de larga vida conserva en memoria la config con la que arrancó. El usuario pidió poder pegar los tokens nuevos desde el dashboard.
+
+**Qué se construyó:**
+- Tabla `source_credentials` (`key` único, `value` cifrado con el cast `encrypted`, `updated_by`, timestamps). `key` es literalmente la clave bajo `services.*` de `config/services.php` (ej. `crm_acoficum.token`), para que el resolver pueda caer a `.env` sin mantener una tabla de equivalencias.
+- `App\Support\SourceCredentials`: resuelve primero lo guardado desde la UI y si no hay nada, `config('services.*')`. Declara además el catálogo de campos editables (`FIELDS`), que es lo que pinta la pantalla. **Deliberadamente sin caché** — cachear reintroduciría exactamente el bug del worker con el valor viejo en memoria; son ≤8 filas por refresh, despreciable frente a las llamadas HTTP que vienen después.
+- **Regla nueva de arquitectura:** los Services **no** deben leer `config('services.<fuente>.<campo>')` directamente para credenciales; si lo hacen, un token cambiado desde la UI no les llega. Se usa `SourceCredentials::get('<fuente>.<campo>')`. Lo que no es credencial (ej. `facebook_ads.api_version`) sí sigue en `config()`. `SecretMasker` también resuelve por ahí, porque el token que puede aparecer en un mensaje de error es el vigente, no el de `.env`.
+- `App\Livewire\Dashboard\Credenciales\Index` + `/configuracion/credenciales` (`can:admin` + `isAdmin()` en `mount()`, mismo patrón doble que `/usuarios`), con ítem "Credenciales" en el grupo Administración del sidebar. Un campo vacío significa "no tocar este valor", los secretos solo se muestran enmascarados (últimos 4), "Probar conexión" corre el `extract()` real de los últimos 7 días sin guardar snapshot (throttle de 5/min), y "Restablecer a .env" borra los overrides de esa fuente.
+- GA4 se configura subiendo el JSON de service account: se valida que traiga `type=service_account`, `client_email`, `private_key` y `token_uri` antes de aceptarlo, y se guarda en el disco privado (`storage/app/private/ga4/`), nunca en `public/`. Al reemplazarlo se borra el anterior solo si también lo subió esta pantalla.
+
+**Criterio de aceptación (cumplido):** un admin cambia el token del CRM desde el navegador y el siguiente refresh lo usa, sin SSH, sin `config:cache` y sin `queue:restart`; `.env` nunca se modifica y sigue funcionando como respaldo. Cubierto con 15 tests (`tests/Feature/Support/SourceCredentialsTest.php`, `tests/Feature/Livewire/Credenciales/IndexTest.php`): fallback a `.env`, precedencia de la BD, cifrado en reposo, 403 para `lector`, validación por campo, no-borrado con campo vacío, rechazo de un JSON que no es service account, y que el Service llame de verdad a la URL/token guardados.
+
+**Nota de despliegue:** requiere `php artisan migrate --force` (tabla nueva) y `npm run build` (la pantalla usa clases de Tailwind que antes no existían en el CSS compilado).
+
+---
+
 ## 5. CÓMO AGREGAR/QUITAR UNA FUENTE EN EL FUTURO (validación de modularidad)
 
 1. Crear `app/Services/DataSources/NuevaFuenteService.php` implementando `DataSourceInterface`.
 2. Agregar entrada en `config/sources.php` con su clase y flag `enabled`.
-3. Agregar variables de credenciales al `.env`.
-4. Crear su(s) componente(s) Livewire en `app/Livewire/Dashboard/NuevaFuente/` + su(s) vista(s) Blade en `resources/views/livewire/dashboard/nueva-fuente/`, y registrar su(s) ruta(s) en `routes/web.php`.
-5. **No tocar**: `DataSourceRegistry`, `RefreshDataSourceJob`, `Sidebar.php`, ni los componentes de las otras fuentes.
+3. Agregar variables de credenciales al `.env` y a `config/services.php`, y leerlas en el Service con `SourceCredentials::get('nueva_fuente.<campo>')` — nunca con `config()` directo (ver Fase 8).
+4. Declarar esos campos en `SourceCredentials::FIELDS` si deben poder editarse desde `/configuracion/credenciales`: con eso la pantalla los pinta sola, sin tocar el componente Livewire.
+5. Crear su(s) componente(s) Livewire en `app/Livewire/Dashboard/NuevaFuente/` + su(s) vista(s) Blade en `resources/views/livewire/dashboard/nueva-fuente/`, y registrar su(s) ruta(s) en `routes/web.php`.
+6. **No tocar**: `DataSourceRegistry`, `RefreshDataSourceJob`, `Sidebar.php`, `Credenciales/Index.php`, ni los componentes de las otras fuentes.
 
 Para quitar una fuente: `enabled => false` en `config/sources.php` (vía `.env`). El registry la excluye, el sidebar oculta su grupo automáticamente (Blade `@foreach` filtrado).
 
