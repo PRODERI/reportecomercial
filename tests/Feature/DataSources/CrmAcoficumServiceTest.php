@@ -58,6 +58,56 @@ it('extracts and normalizes crm_acoficum data into the common schema', function 
         && $request->hasHeader('Authorization', 'Bearer testtoken'));
 });
 
+it('falls back to the lead title as a synthetic product when no products are attached', function () {
+    Http::fake([
+        '*api/reports/leads*' => Http::response([
+            'data' => [
+                [
+                    'id' => 3459,
+                    'title' => 'Certificación Oficial de Cumplimiento - ACOFICUM',
+                    'value' => 2495430,
+                    'closed_at' => '2026-09-23T00:00:00+00:00',
+                    'created_at' => '2026-09-01T00:00:00+00:00',
+                    'source' => 'Whatsapp',
+                    'stage_code' => 'won',
+                    'owner' => ['id' => 2, 'name' => 'Daniel Arroyo'],
+                    'products' => [],
+                ],
+                [
+                    'id' => 3460,
+                    'title' => 'Otro lead',
+                    'value' => 1000000,
+                    'closed_at' => '2026-09-23T00:00:00+00:00',
+                    'created_at' => '2026-09-01T00:00:00+00:00',
+                    'source' => 'Web',
+                    'stage_code' => 'won',
+                    'owner' => ['id' => 2, 'name' => 'Daniel Arroyo'],
+                    'products' => [
+                        ['name' => 'Membresía Premium - Año', 'quantity' => 2, 'price' => 1200000],
+                    ],
+                ],
+            ],
+            'meta' => ['current_page' => 1, 'last_page' => 1],
+        ]),
+    ]);
+
+    $result = (new CrmAcoficumService)->extract('2026-09-01', '2026-09-30');
+
+    expect($result['data']['productos_vendidos'])->toHaveCount(2);
+    expect($result['data']['productos_vendidos'][0])->toBe([
+        'deal_id' => 3459,
+        'producto' => 'Certificación Oficial de Cumplimiento - ACOFICUM',
+        'precio' => 2495430.0,
+        'cantidad' => 1.0,
+    ]);
+    expect($result['data']['productos_vendidos'][1])->toBe([
+        'deal_id' => 3460,
+        'producto' => 'Membresía Premium - Año',
+        'precio' => 1200000.0,
+        'cantidad' => 2.0,
+    ]);
+});
+
 it('extracts fecha_venta from custom_fields, separate from closed_at', function () {
     Http::fake([
         '*api/reports/leads*' => Http::response([
