@@ -108,38 +108,25 @@ class CrmAcoficumService implements DataSourceInterface
             ])->values()->all();
 
             /**
-             * Muchas negociaciones ganadas en Krayin nunca tienen la pestaña
-             * "Productos" diligenciada (confirmado en producción 2026-09-23:
-             * de 112 negociaciones ganadas en el rango, solo ~43 unidades
-             * quedaban registradas en `products`), pero el vendedor sí nombra
-             * el producto vendido directamente en el título del lead (ej.
-             * "Certificación Oficial de Cumplimiento - ACOFICUM"). Si el lead
-             * ganado no trae ningún producto, se usa su título como producto
-             * sintético de cantidad 1 (con el valor de la negociación como
-             * precio) para que "Productos más vendidos" refleje el total real
-             * de negociaciones ganadas en vez de solo las que sí cargaron la
-             * pestaña de productos.
+             * La pestaña "Productos" de Krayin no está diligenciada de forma
+             * confiable (confirmado en producción 2026-09-23: de 112
+             * negociaciones ganadas en el rango, solo ~43 unidades quedaban
+             * registradas en `products`, y algunas de las que sí traían datos
+             * igual no cuadraban). El vendedor sí nombra el producto vendido
+             * directamente en el título del lead (ej. "Certificación Oficial
+             * de Cumplimiento - ACOFICUM"), así que "Productos más vendidos"
+             * se arma exclusivamente a partir del título de cada negociación
+             * ganada (cantidad 1, precio = valor de la negociación) — se
+             * ignora `products` por completo, para que el total siempre
+             * cuadre 1 a 1 con "Negociaciones Ganadas".
              */
             $productos = collect($leads)
-                ->flatMap(function (array $l) {
-                    $items = collect($l['products'] ?? []);
-
-                    if ($items->isEmpty()) {
-                        return [[
-                            'deal_id' => $l['id'],
-                            'producto' => $l['title'] ?? 'Sin producto',
-                            'precio' => (float) ($l['value'] ?? 0),
-                            'cantidad' => 1.0,
-                        ]];
-                    }
-
-                    return $items->map(fn (array $p) => [
-                        'deal_id' => $l['id'],
-                        'producto' => $p['name'] ?? '',
-                        'precio' => (float) ($p['price'] ?? 0),
-                        'cantidad' => (float) ($p['quantity'] ?? 0),
-                    ])->all();
-                })
+                ->map(fn (array $l) => [
+                    'deal_id' => $l['id'],
+                    'producto' => $l['title'] ?? 'Sin producto',
+                    'precio' => (float) ($l['value'] ?? 0),
+                    'cantidad' => 1.0,
+                ])
                 ->values()
                 ->all();
 
