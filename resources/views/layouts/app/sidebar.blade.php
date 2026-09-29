@@ -15,47 +15,86 @@
                     {{ __('Inicio') }}
                 </flux:sidebar.item>
 
-                {{-- Grupos de reportes por fuente de datos: cada uno solo aparece si la
-                     fuente está activa en config/sources.php (env SOURCE_*_ENABLED). --}}
-                @if (config('sources.facebook_ads.enabled'))
-                    <flux:sidebar.group :heading="__('Facebook')" class="grid">
-                        <flux:sidebar.item :href="route('facebook.resumen')" :current="request()->routeIs('facebook.resumen')" wire:navigate>
-                            {{ __('Resumen') }}
-                        </flux:sidebar.item>
-                        <flux:sidebar.item :href="route('facebook.detalle')" :current="request()->routeIs('facebook.detalle')" wire:navigate>
-                            {{ __('Detalle') }}
-                        </flux:sidebar.item>
-                        <flux:sidebar.item :href="route('facebook.pagina')" :current="request()->routeIs('facebook.pagina')" wire:navigate>
-                            {{ __('Página (orgánico)') }}
-                        </flux:sidebar.item>
-                    </flux:sidebar.group>
-                @endif
+                {{-- Reportes agrupados por empresa. Cada empresa es un acordeón (Alpine)
+                     que recuerda si estaba abierto en localStorage y se abre solo si la
+                     página actual pertenece a él. Cada fuente sigue apareciendo solo si
+                     está activa en config/sources.php (env SOURCE_*_ENABLED). --}}
+                @php
+                    $acoficumActivo = request()->routeIs('facebook.*', 'ga4.*', 'ventas.rendimiento-comercial');
+                    $proderiActivo = request()->routeIs('ventas.rendimiento-proderi');
+                @endphp
 
-                @if (config('sources.ga4.enabled'))
-                    <flux:sidebar.group :heading="__('Google Analytics')" class="grid">
-                        <flux:sidebar.item :href="route('ga4.resumen')" :current="request()->routeIs('ga4.resumen')" wire:navigate>
-                            {{ __('Resumen') }}
-                        </flux:sidebar.item>
-                        <flux:sidebar.item :href="route('ga4.top-paginas')" :current="request()->routeIs('ga4.top-paginas')" wire:navigate>
-                            {{ __('Top Páginas') }}
-                        </flux:sidebar.item>
-                    </flux:sidebar.group>
-                @endif
+                @if (config('sources.facebook_ads.enabled') || config('sources.ga4.enabled') || config('sources.crm_acoficum.enabled'))
+                    <div
+                        x-data="{
+                            open: (() => { try { const v = localStorage.getItem('sidebar-grupo-acoficum'); return v === null ? true : v === '1'; } catch (e) { return true; } })() || {{ $acoficumActivo ? 'true' : 'false' }},
+                            toggle() { this.open = ! this.open; try { localStorage.setItem('sidebar-grupo-acoficum', this.open ? '1' : '0'); } catch (e) {} },
+                        }"
+                        class="mt-2"
+                    >
+                        <button type="button" x-on:click="toggle()" x-bind:aria-expanded="open" class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-800/5 dark:text-white dark:hover:bg-white/[7%]">
+                            <span>{{ __('Acoficum') }}</span>
+                            <flux:icon.chevron-down class="size-4 transition-transform" x-bind:class="open ? '' : '-rotate-90'" />
+                        </button>
 
-                @if (config('sources.crm_acoficum.enabled'))
-                    <flux:sidebar.group :heading="__('Ventas')" class="grid">
-                        <flux:sidebar.item :href="route('ventas.rendimiento-comercial')" :current="request()->routeIs('ventas.rendimiento-comercial')" wire:navigate>
-                            {{ __('Rendimiento Acoficum') }}
-                        </flux:sidebar.item>
-                    </flux:sidebar.group>
+                        <div x-show="open" x-cloak class="ps-2">
+                            @if (config('sources.facebook_ads.enabled'))
+                                <flux:sidebar.group :heading="__('Facebook')" class="grid">
+                                    <flux:sidebar.item :href="route('facebook.resumen')" :current="request()->routeIs('facebook.resumen')" wire:navigate>
+                                        {{ __('Resumen') }}
+                                    </flux:sidebar.item>
+                                    <flux:sidebar.item :href="route('facebook.detalle')" :current="request()->routeIs('facebook.detalle')" wire:navigate>
+                                        {{ __('Detalle') }}
+                                    </flux:sidebar.item>
+                                    <flux:sidebar.item :href="route('facebook.pagina')" :current="request()->routeIs('facebook.pagina')" wire:navigate>
+                                        {{ __('Página (orgánico)') }}
+                                    </flux:sidebar.item>
+                                </flux:sidebar.group>
+                            @endif
+
+                            @if (config('sources.ga4.enabled'))
+                                <flux:sidebar.group :heading="__('Google Analytics')" class="grid">
+                                    <flux:sidebar.item :href="route('ga4.resumen')" :current="request()->routeIs('ga4.resumen')" wire:navigate>
+                                        {{ __('Resumen') }}
+                                    </flux:sidebar.item>
+                                    <flux:sidebar.item :href="route('ga4.top-paginas')" :current="request()->routeIs('ga4.top-paginas')" wire:navigate>
+                                        {{ __('Top Páginas') }}
+                                    </flux:sidebar.item>
+                                </flux:sidebar.group>
+                            @endif
+
+                            @if (config('sources.crm_acoficum.enabled'))
+                                <flux:sidebar.group :heading="__('Ventas')" class="grid">
+                                    <flux:sidebar.item :href="route('ventas.rendimiento-comercial')" :current="request()->routeIs('ventas.rendimiento-comercial')" wire:navigate>
+                                        {{ __('Rendimiento Acoficum') }}
+                                    </flux:sidebar.item>
+                                </flux:sidebar.group>
+                            @endif
+                        </div>
+                    </div>
                 @endif
 
                 @if (config('sources.crm_proderi.enabled'))
-                    <flux:sidebar.group :heading="__('Proderi')" class="grid">
-                        <flux:sidebar.item :href="route('ventas.rendimiento-proderi')" :current="request()->routeIs('ventas.rendimiento-proderi')" wire:navigate>
-                            {{ __('Rendimiento Proderi') }}
-                        </flux:sidebar.item>
-                    </flux:sidebar.group>
+                    <div
+                        x-data="{
+                            open: (() => { try { const v = localStorage.getItem('sidebar-grupo-proderi'); return v === null ? true : v === '1'; } catch (e) { return true; } })() || {{ $proderiActivo ? 'true' : 'false' }},
+                            toggle() { this.open = ! this.open; try { localStorage.setItem('sidebar-grupo-proderi', this.open ? '1' : '0'); } catch (e) {} },
+                        }"
+                        class="mt-2"
+                    >
+                        <button type="button" x-on:click="toggle()" x-bind:aria-expanded="open" class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-800/5 dark:text-white dark:hover:bg-white/[7%]">
+                            <span>{{ __('Proderi') }}</span>
+                            <flux:icon.chevron-down class="size-4 transition-transform" x-bind:class="open ? '' : '-rotate-90'" />
+                        </button>
+
+                        <div x-show="open" x-cloak class="ps-2">
+                            <flux:sidebar.group :heading="__('Ventas')" class="grid">
+                                <flux:sidebar.item :href="route('ventas.rendimiento-proderi')" :current="request()->routeIs('ventas.rendimiento-proderi')" wire:navigate>
+                                    {{ __('Rendimiento Proderi') }}
+                                </flux:sidebar.item>
+                            </flux:sidebar.group>
+                        </div>
+                    </div>
                 @endif
 
                 {{-- Solo admin: gestión de usuarios (registro público deshabilitado). --}}
