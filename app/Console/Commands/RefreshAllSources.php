@@ -28,7 +28,7 @@ class RefreshAllSources extends Command
         $from = $this->option('from') ?? $defaultFrom;
         $to = $this->option('to') ?? $defaultTo;
 
-        $sources = $registry->getActiveSources();
+        $sources = $registry->getRefreshableSources();
 
         if ($sources->isEmpty()) {
             $this->warn('No hay fuentes de datos activas en config/sources.php.');

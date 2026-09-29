@@ -38,9 +38,9 @@ class GoogleAnalyticsService implements DataSourceInterface
      */
     public function validateConfig(): bool
     {
-        $path = SourceCredentials::get('ga4.service_account_path');
+        $path = SourceCredentials::get($this->sourceName().'.service_account_path');
 
-        if (blank(SourceCredentials::get('ga4.property_id')) || blank($path)) {
+        if (blank(SourceCredentials::get($this->sourceName().'.property_id')) || blank($path)) {
             return false;
         }
 
@@ -153,7 +153,7 @@ class GoogleAnalyticsService implements DataSourceInterface
      */
     private function getAccessToken(): string
     {
-        $credentials = $this->readCredentials(SourceCredentials::get('ga4.service_account_path'));
+        $credentials = $this->readCredentials(SourceCredentials::get($this->sourceName().'.service_account_path'));
 
         $now = time();
         $header = $this->base64UrlEncode((string) json_encode(['alg' => 'RS256', 'typ' => 'JWT']));
@@ -188,7 +188,7 @@ class GoogleAnalyticsService implements DataSourceInterface
      */
     private function runReport(string $token, string $startDate, string $endDate, array $dimensions, array $metrics): array
     {
-        $propertyId = SourceCredentials::get('ga4.property_id');
+        $propertyId = SourceCredentials::get($this->sourceName().'.property_id');
 
         $response = Http::withToken($token)
             ->retry(3, 200)

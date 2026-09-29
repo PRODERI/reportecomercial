@@ -63,15 +63,46 @@
                     </x-sidebar-accordion>
                 @endif
 
-                @if (config('sources.crm_proderi.enabled'))
-                    <x-sidebar-accordion key="grupo-proderi" :label="__('Proderi')" :active="request()->routeIs('ventas.rendimiento-proderi')">
-                        <x-sidebar-accordion inner key="proderi-ventas" :label="__('Ventas')" :active="request()->routeIs('ventas.rendimiento-proderi')">
-                            <flux:sidebar.group class="grid">
-                                <flux:sidebar.item :href="route('ventas.rendimiento-proderi')" :current="request()->routeIs('ventas.rendimiento-proderi')" wire:navigate>
-                                    {{ __('Rendimiento Proderi') }}
-                                </flux:sidebar.item>
-                            </flux:sidebar.group>
-                        </x-sidebar-accordion>
+                @if (config('sources.facebook_proderi.enabled') || config('sources.ga4_proderi.enabled') || config('sources.crm_proderi.enabled'))
+                    <x-sidebar-accordion key="grupo-proderi" :label="__('Proderi')" :active="request()->routeIs('proderi.*', 'ventas.rendimiento-proderi')">
+                        @if (config('sources.facebook_proderi.enabled'))
+                            <x-sidebar-accordion inner key="proderi-facebook" :label="__('Facebook')" :active="request()->routeIs('proderi.facebook.*')">
+                                <flux:sidebar.group class="grid">
+                                    <flux:sidebar.item :href="route('proderi.facebook.resumen')" :current="request()->routeIs('proderi.facebook.resumen')" wire:navigate>
+                                        {{ __('Resumen') }}
+                                    </flux:sidebar.item>
+                                    <flux:sidebar.item :href="route('proderi.facebook.detalle')" :current="request()->routeIs('proderi.facebook.detalle')" wire:navigate>
+                                        {{ __('Detalle') }}
+                                    </flux:sidebar.item>
+                                    <flux:sidebar.item :href="route('proderi.facebook.pagina')" :current="request()->routeIs('proderi.facebook.pagina')" wire:navigate>
+                                        {{ __('Página (orgánico)') }}
+                                    </flux:sidebar.item>
+                                </flux:sidebar.group>
+                            </x-sidebar-accordion>
+                        @endif
+
+                        @if (config('sources.ga4_proderi.enabled'))
+                            <x-sidebar-accordion inner key="proderi-ga4" :label="__('Google Analytics')" :active="request()->routeIs('proderi.ga4.*')">
+                                <flux:sidebar.group class="grid">
+                                    <flux:sidebar.item :href="route('proderi.ga4.resumen')" :current="request()->routeIs('proderi.ga4.resumen')" wire:navigate>
+                                        {{ __('Resumen') }}
+                                    </flux:sidebar.item>
+                                    <flux:sidebar.item :href="route('proderi.ga4.top-paginas')" :current="request()->routeIs('proderi.ga4.top-paginas')" wire:navigate>
+                                        {{ __('Top Páginas') }}
+                                    </flux:sidebar.item>
+                                </flux:sidebar.group>
+                            </x-sidebar-accordion>
+                        @endif
+
+                        @if (config('sources.crm_proderi.enabled'))
+                            <x-sidebar-accordion inner key="proderi-ventas" :label="__('Ventas')" :active="request()->routeIs('ventas.rendimiento-proderi')">
+                                <flux:sidebar.group class="grid">
+                                    <flux:sidebar.item :href="route('ventas.rendimiento-proderi')" :current="request()->routeIs('ventas.rendimiento-proderi')" wire:navigate>
+                                        {{ __('Rendimiento Proderi') }}
+                                    </flux:sidebar.item>
+                                </flux:sidebar.group>
+                            </x-sidebar-accordion>
+                        @endif
                     </x-sidebar-accordion>
                 @endif
 

@@ -17,7 +17,12 @@
 
                 @php $snapshot = $fuente['snapshot']; @endphp
 
-                @if (! $snapshot)
+                @if ($fuente['sin_configurar'] && ! $snapshot)
+                    <flux:badge color="zinc" class="mt-2">Sin configurar</flux:badge>
+                    <flux:text class="mt-2 text-sm text-zinc-500">
+                        Faltan las credenciales de esta fuente (Administración → Credenciales).
+                    </flux:text>
+                @elseif (! $snapshot)
                     <flux:badge color="zinc" class="mt-2">Sin datos aún</flux:badge>
                     <flux:text class="mt-2 text-sm text-zinc-500">
                         Todavía no se ha ejecutado un refresh para esta fuente.

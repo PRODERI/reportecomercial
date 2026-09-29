@@ -27,6 +27,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('ga4/top-paginas', TopPaginas::class)->name('ga4.top-paginas');
 
     Route::get('ventas/rendimiento-comercial', RendimientoComercial::class)->name('ventas.rendimiento-comercial');
+    // Proderi: mismos componentes que Acoficum; el default `source` de la ruta
+    // decide qué fuente (y por tanto qué snapshots) leen.
+    Route::get('proderi/facebook/resumen', FacebookResumen::class)->defaults('source', 'facebook_proderi')->name('proderi.facebook.resumen');
+    Route::get('proderi/facebook/detalle', FacebookDetalle::class)->defaults('source', 'facebook_proderi')->name('proderi.facebook.detalle');
+    Route::get('proderi/facebook/pagina', FacebookPagina::class)->defaults('source', 'facebook_proderi')->name('proderi.facebook.pagina');
+    Route::get('proderi/ga4/resumen', Ga4Resumen::class)->defaults('source', 'ga4_proderi')->name('proderi.ga4.resumen');
+    Route::get('proderi/ga4/top-paginas', TopPaginas::class)->defaults('source', 'ga4_proderi')->name('proderi.ga4.top-paginas');
     Route::get('ventas/rendimiento-proderi', RendimientoComercial::class)->defaults('source', 'crm_proderi')->name('ventas.rendimiento-proderi');
 
     // Solo admin: gestión de usuarios (registro público deshabilitado, ver

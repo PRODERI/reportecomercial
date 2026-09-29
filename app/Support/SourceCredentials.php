@@ -100,6 +100,35 @@ class SourceCredentials
                 'hint' => 'Archivo JSON de la cuenta de servicio con acceso de lectura a la propiedad. Se guarda cifrado en disco privado, fuera de public/.',
             ],
         ],
+        'facebook_proderi' => [
+            'system_user_token' => [
+                'label' => 'System User token',
+                'type' => 'secret',
+                'hint' => 'Token de System User (no de usuario personal, que caduca a los 60 días). Cubre pauta y página orgánica.',
+            ],
+            'ad_account_id' => [
+                'label' => 'Ad Account ID',
+                'type' => 'text',
+                'hint' => 'Con el prefijo act_, ej. act_123456789.',
+            ],
+            'page_id' => [
+                'label' => 'Page ID',
+                'type' => 'text',
+                'hint' => 'Id numérico de la página de Facebook, para las métricas orgánicas.',
+            ],
+        ],
+        'ga4_proderi' => [
+            'property_id' => [
+                'label' => 'Property ID',
+                'type' => 'text',
+                'hint' => 'Id numérico de la propiedad GA4 (Admin → Property Settings).',
+            ],
+            'service_account_path' => [
+                'label' => 'Service account (JSON)',
+                'type' => 'file',
+                'hint' => 'Archivo JSON de la cuenta de servicio con acceso de lectura a la propiedad. Se guarda cifrado en disco privado, fuera de public/.',
+            ],
+        ],
     ];
 
     /** Nombre legible de cada fuente para los encabezados de la pantalla. */
@@ -108,6 +137,20 @@ class SourceCredentials
         'crm_proderi' => 'CRM Proderi (Krayin)',
         'facebook_ads' => 'Facebook (pauta + página)',
         'ga4' => 'Google Analytics 4',
+        'facebook_proderi' => 'Facebook Proderi (pauta + página)',
+        'ga4_proderi' => 'Google Analytics 4 Proderi',
+    ];
+
+    /**
+     * Agrupación de las fuentes por empresa: es lo que pinta las pestañas
+     * de /configuracion/credenciales, para saber de un vistazo a quién
+     * pertenece cada credencial.
+     *
+     * @var array<string, array{label: string, sources: array<int, string>}>
+     */
+    public const EMPRESAS = [
+        'acoficum' => ['label' => 'Acoficum', 'sources' => ['crm_acoficum', 'facebook_ads', 'ga4']],
+        'proderi' => ['label' => 'Proderi', 'sources' => ['crm_proderi', 'facebook_proderi', 'ga4_proderi']],
     ];
 
     /**

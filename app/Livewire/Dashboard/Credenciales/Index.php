@@ -64,6 +64,16 @@ class Index extends Component
      */
     public array $prueba = [];
 
+    /** Pestaña visible (clave de `SourceCredentials::EMPRESAS`). */
+    public string $empresa = 'acoficum';
+
+    public function updatedEmpresa(): void
+    {
+        if (! isset(SourceCredentials::EMPRESAS[$this->empresa])) {
+            $this->empresa = 'acoficum';
+        }
+    }
+
     public function mount(): void
     {
         abort_unless(auth()->user()->isAdmin(), 403);
@@ -106,8 +116,8 @@ class Index extends Component
             $guardados++;
         }
 
-        if ($source === 'ga4' && $this->archivoGa4 !== null) {
-            if (! $this->guardarServiceAccount()) {
+        if (str_starts_with($source, 'ga4') && $this->archivoGa4 !== null) {
+            if (! $this->guardarServiceAccount($source)) {
                 return;
             }
 
@@ -132,7 +142,7 @@ class Index extends Component
      * que venga de `.env` puede estar compartida con otro proceso y no nos
      * corresponde borrarla.
      */
-    private function guardarServiceAccount(): bool
+    private function guardarServiceAccount(string $source): bool
     {
         $contenido = (string) $this->archivoGa4->get();
         $credenciales = json_decode($contenido, true);
@@ -145,7 +155,7 @@ class Index extends Component
             return false;
         }
 
-        $anterior = SourceCredentials::stored('ga4.service_account_path');
+        $anterior = SourceCredentials::stored("{$source}.service_account_path");
         $ruta = 'ga4/'.Str::random(40).'.json';
 
         Storage::put($ruta, $contenido);
@@ -154,7 +164,7 @@ class Index extends Component
             Storage::delete($anterior);
         }
 
-        SourceCredentials::set('ga4.service_account_path', $ruta, auth()->id());
+        SourceCredentials::set("{$source}.service_account_path", $ruta, auth()->id());
         $this->reset('archivoGa4');
 
         return true;
@@ -219,9 +229,9 @@ class Index extends Component
         abort_unless(auth()->user()->isAdmin(), 403);
         abort_unless(isset(SourceCredentials::FIELDS[$source]), 404);
 
-        $archivo = SourceCredentials::stored('ga4.service_account_path');
+        $archivo = SourceCredentials::stored("{$source}.service_account_path");
 
-        if ($source === 'ga4' && filled($archivo) && str_starts_with($archivo, 'ga4/')) {
+        if (str_starts_with($source, 'ga4') && filled($archivo) && str_starts_with($archivo, 'ga4/')) {
             Storage::delete($archivo);
         }
 
@@ -311,6 +321,10 @@ class Index extends Component
             'facebook_ads.ad_account_id' => ['nullable', 'string', 'regex:/^act_\d+$/'],
             'facebook_ads.page_id' => ['nullable', 'string', 'regex:/^\d+$/'],
             'ga4.property_id' => ['nullable', 'string', 'regex:/^\d+$/'],
+            'facebook_proderi.system_user_token' => ['nullable', 'string', 'min:20'],
+            'facebook_proderi.ad_account_id' => ['nullable', 'string', 'regex:/^act_\d+$/'],
+            'facebook_proderi.page_id' => ['nullable', 'string', 'regex:/^\d+$/'],
+            'ga4_proderi.property_id' => ['nullable', 'string', 'regex:/^\d+$/'],
         ];
 
         $reglas = [];
@@ -323,7 +337,7 @@ class Index extends Component
             $reglas["nuevos.{$source}.{$campo}"] = $porCampo["{$source}.{$campo}"] ?? ['nullable', 'string'];
         }
 
-        if ($source === 'ga4') {
+        if (str_starts_with($source, 'ga4')) {
             $reglas['archivoGa4'] = ['nullable', 'file', 'max:64'];
         }
 
@@ -344,6 +358,9 @@ class Index extends Component
 
     public function render(): View
     {
-        return view('livewire.dashboard.credenciales.index', ['estado' => $this->estado()]);
+        return view('livewire.dashboard.credenciales.index', [
+            'estado' => $this->estado(),
+            'empresas' => SourceCredentials::EMPRESAS,
+        ]);
     }
 }

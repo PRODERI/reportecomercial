@@ -2,14 +2,27 @@
     <div>
         <flux:heading size="xl">Credenciales</flux:heading>
         <flux:text class="mt-1 text-zinc-500">
-            Tokens e identificadores de las tres fuentes de datos. Lo que se guarde aquí pisa a lo que haya en el archivo
+            Tokens e identificadores de las fuentes de datos, separados por empresa. Lo que se guarde aquí pisa a lo que haya en el archivo
             <code>.env</code> del servidor y aplica desde el siguiente refresh, sin reiniciar la cola ni volver a cachear la
             configuración. Solo el rol "admin" puede ver esta página.
         </flux:text>
     </div>
 
-    @foreach ($estado as $source => $fuente)
-        <div class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-700">
+    <div class="flex gap-2 border-b border-neutral-200 dark:border-neutral-700">
+        @foreach ($empresas as $clave => $datosEmpresa)
+            <button type="button" wire:click="$set('empresa', '{{ $clave }}')"
+                    @class([
+                        '-mb-px border-b-2 px-4 py-2 text-sm font-semibold transition',
+                        'border-amber-500 text-amber-600 dark:text-amber-400' => $empresa === $clave,
+                        'border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-white' => $empresa !== $clave,
+                    ])>
+                {{ $datosEmpresa['label'] }}
+            </button>
+        @endforeach
+    </div>
+
+    @foreach (collect($estado)->only($empresas[$empresa]['sources'] ?? []) as $source => $fuente)
+        <div wire:key="fuente-{{ $source }}" class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-700">
             <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <flux:heading size="lg">{{ $fuente['label'] }}</flux:heading>

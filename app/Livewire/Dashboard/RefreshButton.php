@@ -63,7 +63,7 @@ class RefreshButton extends Component
 
         [$from, $to] = DataSourceRegistry::defaultDateRange();
 
-        $sources = $registry->getActiveSources();
+        $sources = $registry->getRefreshableSources();
 
         foreach ($sources as $source) {
             RefreshDataSourceJob::dispatch($source->sourceName(), $from, $to);
@@ -101,7 +101,7 @@ class RefreshButton extends Component
             return;
         }
 
-        $activeSourceNames = $registry->getActiveSources()->map->sourceName();
+        $activeSourceNames = $registry->getRefreshableSources()->map->sourceName();
 
         $refreshedCount = DataSnapshot::query()
             ->whereIn('source', $activeSourceNames)

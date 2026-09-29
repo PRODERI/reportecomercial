@@ -58,9 +58,9 @@ class FacebookAdsService implements DataSourceInterface
      */
     public function validateConfig(): bool
     {
-        return filled(SourceCredentials::get('facebook_ads.system_user_token'))
-            && filled(SourceCredentials::get('facebook_ads.ad_account_id'))
-            && filled(SourceCredentials::get('facebook_ads.page_id'));
+        return filled(SourceCredentials::get($this->sourceName().'.system_user_token'))
+            && filled(SourceCredentials::get($this->sourceName().'.ad_account_id'))
+            && filled(SourceCredentials::get($this->sourceName().'.page_id'));
     }
 
     /**
@@ -134,9 +134,9 @@ class FacebookAdsService implements DataSourceInterface
      */
     public function getCampaignInsights(string $startDate, string $endDate): array
     {
-        $adAccountId = SourceCredentials::get('facebook_ads.ad_account_id');
+        $adAccountId = SourceCredentials::get($this->sourceName().'.ad_account_id');
         $version = config('services.facebook_ads.api_version');
-        $token = SourceCredentials::get('facebook_ads.system_user_token');
+        $token = SourceCredentials::get($this->sourceName().'.system_user_token');
 
         $rows = [];
         $url = "https://graph.facebook.com/{$version}/{$adAccountId}/insights";
@@ -181,9 +181,9 @@ class FacebookAdsService implements DataSourceInterface
      */
     public function getActiveCampaignsCount(): int
     {
-        $adAccountId = SourceCredentials::get('facebook_ads.ad_account_id');
+        $adAccountId = SourceCredentials::get($this->sourceName().'.ad_account_id');
         $version = config('services.facebook_ads.api_version');
-        $token = SourceCredentials::get('facebook_ads.system_user_token');
+        $token = SourceCredentials::get($this->sourceName().'.system_user_token');
 
         $count = 0;
         $url = "https://graph.facebook.com/{$version}/{$adAccountId}/campaigns";
@@ -231,9 +231,9 @@ class FacebookAdsService implements DataSourceInterface
      */
     public function getPageOrganicMetrics(string $startDate, string $endDate): array
     {
-        $pageId = SourceCredentials::get('facebook_ads.page_id');
+        $pageId = SourceCredentials::get($this->sourceName().'.page_id');
         $version = config('services.facebook_ads.api_version');
-        $systemUserToken = SourceCredentials::get('facebook_ads.system_user_token');
+        $systemUserToken = SourceCredentials::get($this->sourceName().'.system_user_token');
 
         $seguidoresActuales = (int) Http::withToken($systemUserToken)
             ->retry(3, 200)

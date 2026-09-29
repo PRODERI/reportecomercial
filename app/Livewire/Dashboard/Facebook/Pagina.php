@@ -8,6 +8,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
@@ -43,6 +44,14 @@ class Pagina extends Component
 {
     use FiltersDateRange;
 
+    /**
+     * Fuente que alimenta la vista (Acoficum o Proderi): el mismo componente
+     * sirve a las dos empresas y se distinguen por el default de la ruta.
+     * #[Locked] impide que el cliente la cambie desde el navegador.
+     */
+    #[Locked]
+    public string $source = 'facebook_ads';
+
     public ?DataSnapshot $snapshot = null;
 
     public int $seguidoresActuales = 0;
@@ -52,9 +61,13 @@ class Pagina extends Component
 
     private ?array $tendenciaSeguidoresCompletaCache = null;
 
-    public function mount(): void
+    public function mount(string $source = 'facebook_ads'): void
     {
-        $this->snapshot = DataSnapshot::latestForSource('facebook_ads')->first();
+        abort_unless(in_array($source, ['facebook_ads', 'facebook_proderi'], true), 404);
+
+        $this->source = $source;
+
+        $this->snapshot = DataSnapshot::latestForSource($this->source)->first();
         $this->seguidoresActuales = $this->snapshot?->payload['pagina_organica']['seguidores_actuales'] ?? 0;
 
         $fechas = collect($this->porDiaCompleto())->pluck('fecha');
@@ -84,7 +97,7 @@ class Pagina extends Component
         }
 
         return $this->tendenciaSeguidoresCompletaCache = DataSnapshot::query()
-            ->where('source', 'facebook_ads')
+            ->where('source', $this->source)
             ->where('status', 'ok')
             ->orderBy('extracted_at')
             ->get(['extracted_at', 'payload'])

@@ -47,6 +47,17 @@ return [
         'currency' => env('CRM_PRODERI_CURRENCY', 'COP'),
     ],
 
+    'facebook_proderi' => [
+        'system_user_token' => env('FB_PRODERI_SYSTEM_USER_TOKEN'),
+        'ad_account_id' => env('FB_PRODERI_AD_ACCOUNT_ID'),
+        'page_id' => env('FB_PRODERI_PAGE_ID'),
+    ],
+
+    'ga4_proderi' => [
+        'property_id' => env('GA4_PRODERI_PROPERTY_ID'),
+        'service_account_path' => env('GA4_PRODERI_SERVICE_ACCOUNT_PATH'),
+    ],
+
     'ga4' => [
         'property_id' => env('GA4_PROPERTY_ID'),
         'service_account_path' => env('GA4_SERVICE_ACCOUNT_PATH'),

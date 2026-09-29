@@ -2,6 +2,8 @@
 
 use App\Services\DataSources\CrmAcoficumService;
 use App\Services\DataSources\CrmProderiService;
+use App\Services\DataSources\FacebookProderiService;
+use App\Services\DataSources\GoogleAnalyticsProderiService;
 use App\Services\DataSources\FacebookAdsService;
 use App\Services\DataSources\GoogleAnalyticsService;
 
@@ -16,6 +18,7 @@ return [
     'crm_proderi' => [
         'enabled' => env('SOURCE_CRM_PRODERI_ENABLED', true),
         'service' => CrmProderiService::class,
+        'skip_if_unconfigured' => true,
         'refresh_schedule' => '06:00',
     ],
 
@@ -28,6 +31,20 @@ return [
     'facebook_ads' => [
         'enabled' => env('SOURCE_FACEBOOK_ADS_ENABLED', true),
         'service' => FacebookAdsService::class,
+        'refresh_schedule' => '06:00',
+    ],
+
+    'facebook_proderi' => [
+        'enabled' => env('SOURCE_FACEBOOK_PRODERI_ENABLED', true),
+        'service' => FacebookProderiService::class,
+        'skip_if_unconfigured' => true,
+        'refresh_schedule' => '06:00',
+    ],
+
+    'ga4_proderi' => [
+        'enabled' => env('SOURCE_GA4_PRODERI_ENABLED', true),
+        'service' => GoogleAnalyticsProderiService::class,
+        'skip_if_unconfigured' => true,
         'refresh_schedule' => '06:00',
     ],
 

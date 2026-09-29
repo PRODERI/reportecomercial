@@ -27,10 +27,12 @@ class Landing extends Component
             'crm_proderi' => ['label' => 'Ventas (CRM Proderi)', 'route' => 'ventas.rendimiento-proderi'],
             'ga4' => ['label' => 'Google Analytics', 'route' => 'ga4.resumen'],
             'facebook_ads' => ['label' => 'Facebook', 'route' => 'facebook.resumen'],
+            'facebook_proderi' => ['label' => 'Facebook (Proderi)', 'route' => 'proderi.facebook.resumen'],
+            'ga4_proderi' => ['label' => 'Google Analytics (Proderi)', 'route' => 'proderi.ga4.resumen'],
         ];
 
         $this->fuentes = $registry->getActiveSources()
-            ->map(function ($source) use ($labels) {
+            ->map(function ($source) use ($labels, $registry) {
                 $name = $source->sourceName();
 
                 return [
@@ -38,6 +40,7 @@ class Landing extends Component
                     'label' => $labels[$name]['label'] ?? $name,
                     'route' => $labels[$name]['route'] ?? 'dashboard',
                     'snapshot' => DataSnapshot::latestForSource($name)->first(),
+                    'sin_configurar' => $registry->isUnconfigured($source),
                 ];
             })
             ->all();
