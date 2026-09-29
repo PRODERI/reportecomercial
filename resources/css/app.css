@@ -64,3 +64,14 @@ select:focus[data-flux-control] {
 /* \[:where(&)\]:size-4 {
     @apply size-4;
 } */
+
+/* Ítem activo del sidebar en naranja (mismo tono que el botón "Actualizar datos"). */
+[data-flux-sidebar-item][data-current] {
+    color: #d97706 !important;
+    background-color: color-mix(in oklab, #f59e0b 12%, transparent) !important;
+    border-color: color-mix(in oklab, #f59e0b 35%, transparent) !important;
+}
+
+.dark [data-flux-sidebar-item][data-current] {
+    color: #fbbf24 !important;
+}
