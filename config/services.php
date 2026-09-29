@@ -41,6 +41,12 @@ return [
         'currency' => env('CRM_ACOFICUM_CURRENCY', 'COP'),
     ],
 
+    'crm_proderi' => [
+        'base_url' => env('CRM_PRODERI_BASE_URL'),
+        'token' => env('CRM_PRODERI_API_TOKEN'),
+        'currency' => env('CRM_PRODERI_CURRENCY', 'COP'),
+    ],
+
     'ga4' => [
         'property_id' => env('GA4_PROPERTY_ID'),
         'service_account_path' => env('GA4_SERVICE_ACCOUNT_PATH'),

@@ -27,6 +27,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('ga4/top-paginas', TopPaginas::class)->name('ga4.top-paginas');
 
     Route::get('ventas/rendimiento-comercial', RendimientoComercial::class)->name('ventas.rendimiento-comercial');
+    Route::get('ventas/rendimiento-proderi', RendimientoComercial::class)->defaults('source', 'crm_proderi')->name('ventas.rendimiento-proderi');
 
     // Solo admin: gestión de usuarios (registro público deshabilitado, ver
     // config/fortify.php). El propio componente además valida

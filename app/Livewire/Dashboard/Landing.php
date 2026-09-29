@@ -24,6 +24,7 @@ class Landing extends Component
     {
         $labels = [
             'crm_acoficum' => ['label' => 'Ventas (CRM Acoficum)', 'route' => 'ventas.rendimiento-comercial'],
+            'crm_proderi' => ['label' => 'Ventas (CRM Proderi)', 'route' => 'ventas.rendimiento-proderi'],
             'ga4' => ['label' => 'Google Analytics', 'route' => 'ga4.resumen'],
             'facebook_ads' => ['label' => 'Facebook', 'route' => 'facebook.resumen'],
         ];

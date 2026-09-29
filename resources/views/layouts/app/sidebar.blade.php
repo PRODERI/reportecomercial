@@ -45,7 +45,15 @@
                 @if (config('sources.crm_acoficum.enabled'))
                     <flux:sidebar.group :heading="__('Ventas')" class="grid">
                         <flux:sidebar.item :href="route('ventas.rendimiento-comercial')" :current="request()->routeIs('ventas.rendimiento-comercial')" wire:navigate>
-                            {{ __('Rendimiento Comercial') }}
+                            {{ __('Rendimiento Acoficum') }}
+                        </flux:sidebar.item>
+                    </flux:sidebar.group>
+                @endif
+
+                @if (config('sources.crm_proderi.enabled'))
+                    <flux:sidebar.group :heading="__('Proderi')" class="grid">
+                        <flux:sidebar.item :href="route('ventas.rendimiento-proderi')" :current="request()->routeIs('ventas.rendimiento-proderi')" wire:navigate>
+                            {{ __('Rendimiento Proderi') }}
                         </flux:sidebar.item>
                     </flux:sidebar.group>
                 @endif

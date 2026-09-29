@@ -54,6 +54,23 @@ class SourceCredentials
                 'hint' => 'Código ISO de 3 letras con el que se reportan los valores, ej. COP.',
             ],
         ],
+        'crm_proderi' => [
+            'base_url' => [
+                'label' => 'URL base del CRM',
+                'type' => 'text',
+                'hint' => 'Ej. https://crm.proderi.com — sin barra final ni /api.',
+            ],
+            'token' => [
+                'label' => 'Token de API (Sanctum)',
+                'type' => 'secret',
+                'hint' => 'Se emite en la instalación de Krayin con `php artisan crm:api-token <email>`. Debe tener la habilidad reports:read.',
+            ],
+            'currency' => [
+                'label' => 'Moneda',
+                'type' => 'text',
+                'hint' => 'Código ISO de 3 letras con el que se reportan los valores, ej. COP.',
+            ],
+        ],
         'facebook_ads' => [
             'system_user_token' => [
                 'label' => 'System User token',
@@ -88,6 +105,7 @@ class SourceCredentials
     /** Nombre legible de cada fuente para los encabezados de la pantalla. */
     public const LABELS = [
         'crm_acoficum' => 'CRM Acoficum (Krayin)',
+        'crm_proderi' => 'CRM Proderi (Krayin)',
         'facebook_ads' => 'Facebook (pauta + página)',
         'ga4' => 'Google Analytics 4',
     ];

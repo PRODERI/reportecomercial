@@ -10,6 +10,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
@@ -56,6 +57,14 @@ class RendimientoComercial extends Component
 {
     use FiltersDateRange;
 
+    /**
+     * Fuente CRM que alimenta la vista (`crm_acoficum` o `crm_proderi`): las
+     * dos comparten este componente y se distinguen por el default de la
+     * ruta. #[Locked] impide que el cliente la cambie desde el navegador.
+     */
+    #[Locked]
+    public string $source = 'crm_acoficum';
+
     public ?DataSnapshot $snapshot = null;
 
     public bool $mostrarConfigMeta = false;
@@ -75,9 +84,12 @@ class RendimientoComercial extends Component
 
     private ?array $origenesPorIdCache = null;
 
-    public function mount(): void
+    public function mount(string $source = 'crm_acoficum'): void
     {
-        $this->snapshot = DataSnapshot::latestForSource('crm_acoficum')->first();
+        abort_unless(in_array($source, ['crm_acoficum', 'crm_proderi'], true), 404);
+
+        $this->source = $source;
+        $this->snapshot = DataSnapshot::latestForSource($this->source)->first();
 
         $fechas = collect($this->negociaciones())->pluck('fecha_venta')->filter();
         $this->initDateRange($fechas->min(), $fechas->max());
@@ -154,7 +166,7 @@ class RendimientoComercial extends Component
         $this->productosCache = null;
         $this->vendedoresPorIdCache = null;
         $this->origenesPorIdCache = null;
-        $this->snapshot = DataSnapshot::latestForSource('crm_acoficum')->first();
+        $this->snapshot = DataSnapshot::latestForSource($this->source)->first();
         $this->pushChartData();
     }
 
@@ -253,6 +265,13 @@ class RendimientoComercial extends Component
         return round((($this->ingresoTotal - $ingresoPrevio) / $ingresoPrevio) * 100, 1);
     }
 
+    /** Título de la vista según la fuente: cada CRM se rotula con su empresa. */
+    #[Computed]
+    public function titulo(): string
+    {
+        return $this->source === 'crm_proderi' ? 'Rendimiento Proderi' : 'Rendimiento Acoficum';
+    }
+
     /** Suma prorrateada (por día) de las metas mensuales configuradas que caen dentro de [desde, hasta]. */
     #[Computed]
     public function metaRango(): float
@@ -261,7 +280,7 @@ class RendimientoComercial extends Component
             return 0.0;
         }
 
-        $metas = SalesGoal::all()->keyBy(fn (SalesGoal $g) => sprintf('%04d-%02d', $g->year, $g->month));
+        $metas = SalesGoal::where('source', $this->source)->get()->keyBy(fn (SalesGoal $g) => sprintf('%04d-%02d', $g->year, $g->month));
 
         $inicio = Carbon::parse($this->desde);
         $fin = Carbon::parse($this->hasta);
@@ -379,7 +398,7 @@ class RendimientoComercial extends Component
     #[Computed]
     public function tendenciaMensual(): Collection
     {
-        $metas = SalesGoal::all()->keyBy(fn (SalesGoal $g) => sprintf('%04d-%02d', $g->year, $g->month));
+        $metas = SalesGoal::where('source', $this->source)->get()->keyBy(fn (SalesGoal $g) => sprintf('%04d-%02d', $g->year, $g->month));
         $anoActual = (int) now()->format('Y');
 
         return collect($this->negociaciones())
@@ -481,7 +500,7 @@ class RendimientoComercial extends Component
         ]);
 
         SalesGoal::updateOrCreate(
-            ['year' => $this->metaAno, 'month' => $this->metaMes],
+            ['source' => $this->source, 'year' => $this->metaAno, 'month' => $this->metaMes],
             ['target_amount' => $this->metaMonto, 'updated_by' => auth()->id()]
         );
 
@@ -496,7 +515,7 @@ class RendimientoComercial extends Component
     #[Computed]
     public function metasConfiguradas(): Collection
     {
-        return SalesGoal::orderByDesc('year')->orderByDesc('month')->get();
+        return SalesGoal::where('source', $this->source)->orderByDesc('year')->orderByDesc('month')->get();
     }
 
     protected function pushChartData(): void
