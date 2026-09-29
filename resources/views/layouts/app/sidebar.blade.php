@@ -99,14 +99,29 @@
 
                 {{-- Solo admin: gestión de usuarios (registro público deshabilitado). --}}
                 @can('admin')
-                    <flux:sidebar.group :heading="__('Administración')" class="grid">
-                        <flux:sidebar.item icon="users" :href="route('users.index')" :current="request()->routeIs('users.index')" wire:navigate>
-                            {{ __('Usuarios') }}
-                        </flux:sidebar.item>
-                        <flux:sidebar.item icon="key" :href="route('credentials.index')" :current="request()->routeIs('credentials.index')" wire:navigate>
-                            {{ __('Credenciales') }}
-                        </flux:sidebar.item>
-                    </flux:sidebar.group>
+                    <div
+                        x-data="{
+                            open: (() => { try { const v = localStorage.getItem('sidebar-grupo-admin'); return v === null ? true : v === '1'; } catch (e) { return true; } })() || {{ request()->routeIs('users.*', 'credentials.*') ? 'true' : 'false' }},
+                            toggle() { this.open = ! this.open; try { localStorage.setItem('sidebar-grupo-admin', this.open ? '1' : '0'); } catch (e) {} },
+                        }"
+                        class="mt-2"
+                    >
+                        <button type="button" x-on:click="toggle()" x-bind:aria-expanded="open" class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-800/5 dark:text-white dark:hover:bg-white/[7%]">
+                            <span>{{ __('Administración') }}</span>
+                            <flux:icon.chevron-down class="size-4 transition-transform" x-bind:class="open ? '' : '-rotate-90'" />
+                        </button>
+
+                        <div x-show="open" x-cloak class="ps-2">
+                            <flux:sidebar.group class="grid">
+                                <flux:sidebar.item icon="users" :href="route('users.index')" :current="request()->routeIs('users.index')" wire:navigate>
+                                    {{ __('Usuarios') }}
+                                </flux:sidebar.item>
+                                <flux:sidebar.item icon="key" :href="route('credentials.index')" :current="request()->routeIs('credentials.index')" wire:navigate>
+                                    {{ __('Credenciales') }}
+                                </flux:sidebar.item>
+                            </flux:sidebar.group>
+                        </div>
+                    </div>
                 @endcan
             </flux:sidebar.nav>
 
