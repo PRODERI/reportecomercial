@@ -112,25 +112,34 @@ abstract class KrayinCrmService implements DataSourceInterface
             ])->values()->all();
 
             /**
-             * La pestaña "Productos" de Krayin no está diligenciada de forma
-             * confiable (confirmado en producción 2026-09-23: de 112
-             * negociaciones ganadas en el rango, solo ~43 unidades quedaban
-             * registradas en `products`, y algunas de las que sí traían datos
-             * igual no cuadraban). El vendedor sí nombra el producto vendido
-             * directamente en el título del lead (ej. "Certificación Oficial
-             * de Cumplimiento - ACOFICUM"), así que "Productos más vendidos"
-             * se arma exclusivamente a partir del título de cada negociación
-             * ganada (cantidad 1, precio = valor de la negociación) — se
-             * ignora `products` por completo, para que el total siempre
-             * cuadre 1 a 1 con "Negociaciones Ganadas".
+             * "Productos más vendidos" se arma desde la pestaña Productos de
+             * cada lead ganado (`products`: nombre, cantidad, precio), ya que
+             * desde 2026-09-30 el equipo comercial la diligencia en todos los
+             * leads ganados. Antes se usaba el título del lead porque la
+             * pestaña estaba incompleta (2026-09-23).
+             *
+             * Respaldo: si un lead ganado llega sin productos (ej. una
+             * negociación nueva aún sin diligenciar), se cuenta una unidad con
+             * el título del lead para que no desaparezca del reporte.
              */
             $productos = collect($leads)
-                ->map(fn (array $l) => [
-                    'deal_id' => $l['id'],
-                    'producto' => $l['title'] ?? 'Sin producto',
-                    'precio' => (float) ($l['value'] ?? 0),
-                    'cantidad' => 1.0,
-                ])
+                ->flatMap(function (array $l) {
+                    $items = collect($l['products'] ?? [])
+                        ->filter(fn ($p) => filled($p['name'] ?? null))
+                        ->map(fn (array $p) => [
+                            'deal_id' => $l['id'],
+                            'producto' => trim($p['name']),
+                            'precio' => (float) ($p['price'] ?? 0),
+                            'cantidad' => (float) ($p['quantity'] ?? 1),
+                        ]);
+
+                    return $items->isNotEmpty() ? $items : [[
+                        'deal_id' => $l['id'],
+                        'producto' => $l['title'] ?? 'Sin producto',
+                        'precio' => (float) ($l['value'] ?? 0),
+                        'cantidad' => 1.0,
+                    ]];
+                })
                 ->values()
                 ->all();
 

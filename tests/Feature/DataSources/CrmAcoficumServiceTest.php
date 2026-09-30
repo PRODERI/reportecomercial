@@ -50,7 +50,7 @@ it('extracts and normalizes crm_acoficum data into the common schema', function 
     expect($result['data']['negociaciones_ganadas'][0]['fecha_cierre'])->toBe('2026-01-15');
     expect($result['data']['negociaciones_ganadas'][0]['fecha_venta'])->toBeNull();
     expect($result['data']['negociaciones_ganadas'][0]['origen_id'])->toBe('Página Web');
-    expect($result['data']['productos_vendidos'][0]['producto'])->toBe('Deal 1');
+    expect($result['data']['productos_vendidos'][0]['producto'])->toBe('Membresía');
     expect($result['data']['productos_vendidos'][0]['cantidad'])->toBe(1.0);
     expect($result['data']['origenes'][0])->toBe(['id' => 'Página Web', 'nombre' => 'Página Web']);
 
@@ -59,7 +59,7 @@ it('extracts and normalizes crm_acoficum data into the common schema', function 
         && $request->hasHeader('Authorization', 'Bearer testtoken'));
 });
 
-it('always uses the lead title as the product, ignoring the products tab entirely', function () {
+it('uses the products tab and falls back to the lead title when a lead has none', function () {
     Http::fake([
         '*api/reports/leads*' => Http::response([
             'data' => [
@@ -83,8 +83,7 @@ it('always uses the lead title as the product, ignoring the products tab entirel
                     'source' => 'Web',
                     'stage_code' => 'won',
                     'owner' => ['id' => 2, 'name' => 'Daniel Arroyo'],
-                    // Aunque traiga `products` con cantidad 2, se ignora: el
-                    // título manda, y cada negociación ganada cuenta como 1.
+                    // Con `products` diligenciado, manda la pestaña Productos.
                     'products' => [
                         ['name' => 'Membresía Premium - Año', 'quantity' => 2, 'price' => 1200000],
                     ],
@@ -106,8 +105,8 @@ it('always uses the lead title as the product, ignoring the products tab entirel
     expect($result['data']['productos_vendidos'][1])->toBe([
         'deal_id' => 3460,
         'producto' => 'Membresía Premium - Año',
-        'precio' => 1000000.0,
-        'cantidad' => 1.0,
+        'precio' => 1200000.0,
+        'cantidad' => 2.0,
     ]);
 });
 
