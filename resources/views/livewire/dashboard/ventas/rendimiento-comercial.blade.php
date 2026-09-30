@@ -1,9 +1,27 @@
 <div class="flex flex-col gap-6">
-    <div>
-        <flux:heading size="xl">Ventas — {{ $this->titulo }}</flux:heading>
-        <flux:text class="mt-1 text-zinc-500">
-            Rango: {{ $desde }} — {{ $hasta }} ({{ $this->diasEnRango() }} días)
-        </flux:text>
+    {{-- Exportar a PDF vía impresión del navegador ("Guardar como PDF"): conserva los
+         gráficos Chart.js tal como se ven en pantalla, sin generar imágenes en servidor. --}}
+    <style>
+        @media print {
+            @page { size: A4 portrait; margin: 10mm; }
+            [data-flux-sidebar], [data-flux-header], [data-flux-sidebar-backdrop] { display: none !important; }
+            [data-flux-main] { padding: 0 !important; margin: 0 !important; }
+            body { -webkit-print-color-adjust: exact; print-color-adjust: exact; background: #fff !important; }
+            .rounded-xl { break-inside: avoid; }
+            .overflow-x-auto { overflow: visible !important; }
+        }
+    </style>
+
+    <div class="flex items-start justify-between gap-4">
+        <div>
+            <flux:heading size="xl">Ventas — {{ $this->titulo }}</flux:heading>
+            <flux:text class="mt-1 text-zinc-500">
+                Rango: {{ $desde }} — {{ $hasta }} ({{ $this->diasEnRango() }} días)
+            </flux:text>
+        </div>
+        @if ($snapshot && $snapshot->status !== 'error')
+            <flux:button icon="arrow-down-tray" size="sm" class="print:hidden" onclick="window.print()">Exportar PDF</flux:button>
+        @endif
     </div>
 
     @if (! $snapshot)
