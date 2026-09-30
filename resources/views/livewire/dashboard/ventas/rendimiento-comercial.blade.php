@@ -283,6 +283,19 @@
         charts[id] = new window.Chart(canvas, config);
     };
 
+    // Al imprimir/exportar PDF la página es más angosta que la pantalla y los canvas
+    // conservan su ancho en píxeles (salían cortados). Se fuerza un ancho que quepa
+    // en A4 con márgenes de 10 mm (~718px menos el padding de la tarjeta) y se
+    // restaura al terminar. Los listeners viven en window: se reemplazan si el
+    // componente se vuelve a montar (wire:navigate) para no acumularlos.
+    const anchoImpresion = 660;
+    window.__ventasPrint?.forEach(([evento, fn]) => window.removeEventListener(evento, fn));
+    const antesDeImprimir = () => Object.values(charts).forEach(c => c.resize(anchoImpresion, c.height));
+    const despuesDeImprimir = () => Object.values(charts).forEach(c => c.resize());
+    window.addEventListener('beforeprint', antesDeImprimir);
+    window.addEventListener('afterprint', despuesDeImprimir);
+    window.__ventasPrint = [['beforeprint', antesDeImprimir], ['afterprint', despuesDeImprimir]];
+
     const renderAll = (d) => {
         upsert('ventas-mensual-chart', {
             data: {
