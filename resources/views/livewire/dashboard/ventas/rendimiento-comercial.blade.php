@@ -100,7 +100,7 @@
         </div>
         <flux:text class="-mt-2 text-xs text-zinc-500">
             Ticket Promedio: valor promedio de cada negociación ganada en el rango seleccionado.
-            Tiempo Promedio de Cierre: cuántos días pasan en promedio desde que se crea la negociación hasta que se gana.
+            Tiempo Promedio de Cierre: cuántos días pasan en promedio desde que se crea la negociación hasta su fecha de venta.
             Crecimiento: cuánto subió o bajó el ingreso comparado contra un período anterior de la misma duración (ej. semana vs. semana pasada, mes vs. mes pasado).
             Meta Comercial: % de cumplimiento del ingreso del rango contra la meta configurada (prorrateada por día). Usa el botón "Configurar meta" de esa tarjeta para crear/editar metas mensuales.
         </flux:text>

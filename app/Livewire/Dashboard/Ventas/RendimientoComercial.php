@@ -26,9 +26,8 @@ use Livewire\Component;
  *
  * Todo lo filtrable por $desde/$hasta opera sobre `fecha_venta` (fecha real
  * de venta migrada del CRM anterior, con `fecha_cierre` como respaldo si faltara
- * — ver `negociaciones()`), EXCEPTO `tiempoPromedioCierre()` (mide
- * velocidad de pipeline con `fecha_cierre` a propósito) y la "Tendencia de
- * ingresos mensuales"/"Proyección de cierre de año":
+ * — ver `negociaciones()`), incluido `tiempoPromedioCierre()`, EXCEPTO la
+ * "Tendencia de ingresos mensuales"/"Proyección de cierre de año":
  * esas dos siempre muestran enero-diciembre del AÑO EN CURSO (`now()->year`),
  * sin importar el filtro Desde/Hasta ni "todo el histórico". Historial de
  * esta decisión (2026-09-02, dos ajustes en el mismo día):
@@ -222,17 +221,18 @@ class RendimientoComercial extends Component
     }
 
     /**
-     * A diferencia del resto de esta clase, esta métrica usa `fecha_cierre`
-     * (cuándo cambió la etapa a Ganado en el CRM) a propósito, no
-     * `fecha_venta`: mide velocidad de pipeline (creación → cierre en el
-     * CRM), un concepto distinto de cuándo se registró la venta/pago.
+     * Días promedio entre la creación de la negociación y su `fecha_venta`
+     * (ya normalizada en `negociaciones()`, con `fecha_cierre` de respaldo si
+     * faltara), para que coincida con la fecha que usa el resto de la vista.
+     * Si `fecha_venta` cae antes de la creación (dato mal diligenciado) se
+     * cuenta como 0 días en vez de restar al promedio.
      */
     #[Computed]
     public function tiempoPromedioCierre(): ?float
     {
         $duraciones = $this->negociacionesFiltradas
-            ->filter(fn (array $d) => filled($d['fecha_creacion'] ?? null) && filled($d['fecha_cierre'] ?? null))
-            ->map(fn (array $d) => Carbon::parse($d['fecha_creacion'])->diffInDays(Carbon::parse($d['fecha_cierre'])));
+            ->filter(fn (array $d) => filled($d['fecha_creacion'] ?? null) && filled($d['fecha_venta'] ?? null))
+            ->map(fn (array $d) => max(0, Carbon::parse($d['fecha_creacion'])->startOfDay()->diffInDays(Carbon::parse($d['fecha_venta'])->startOfDay())));
 
         return $duraciones->isEmpty() ? null : round($duraciones->avg(), 1);
     }
