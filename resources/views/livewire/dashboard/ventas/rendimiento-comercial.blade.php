@@ -156,6 +156,16 @@
             </flux:text>
         </div>
 
+        <div class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-700">
+            <flux:heading size="lg">Ingreso por trimestre</flux:heading>
+            <div wire:ignore class="mt-4 h-72">
+                <canvas id="ventas-trimestral-chart"></canvas>
+            </div>
+            <flux:text class="mt-2 text-xs text-zinc-500">
+                Suma el ingreso de cada trimestre del año en curso y muestra si creció (verde ▲) o disminuyó (rojo ▼) frente al trimestre anterior. El T1 se compara contra el T4 del año pasado. El trimestre en curso aún está incompleto, así que su variación puede verse baja hasta que termine. No cambia con el filtro Desde/Hasta.
+            </flux:text>
+        </div>
+
         <div class="grid gap-4 lg:grid-cols-2">
             <div class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-700">
                 <flux:heading size="lg">Ingreso por vendedor</flux:heading>
@@ -271,6 +281,28 @@
                 ],
             },
             options: { responsive: true, maintainAspectRatio: false },
+        });
+
+        upsert('ventas-trimestral-chart', {
+            type: 'bar',
+            data: {
+                labels: d.tendenciaTrimestral.map(t => t.label),
+                datasets: [{
+                    label: 'Ingreso',
+                    data: d.tendenciaTrimestral.map(t => t.ingreso),
+                    backgroundColor: d.tendenciaTrimestral.map(t => t.variacion === null ? '#1e3a5f' : (t.variacion >= 0 ? '#16a34a' : '#dc2626')),
+                    datalabels: {
+                        display: true, anchor: 'end', align: 'end', font: { size: 10 },
+                        formatter: (valor, ctx) => {
+                            const v = d.tendenciaTrimestral[ctx.dataIndex].variacion;
+                            const linea = window.chartLabels.moneda(valor);
+                            if (v === null) return linea;
+                            return [linea, (v >= 0 ? '▲ +' : '▼ ') + v.toLocaleString('es-CO') + '% vs. anterior'];
+                        },
+                    },
+                }],
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, layout: { padding: { top: 30 } } },
         });
 
         upsert('ventas-vendedor-ingreso-chart', {
@@ -398,6 +430,7 @@
         tendenciaDiaria: @js($this->tendenciaDiaria),
         productos: @js($this->productosMasVendidos),
         proyeccion: @js($this->proyeccionCierreAno['meses']),
+        tendenciaTrimestral: @js($this->tendenciaTrimestral),
     });
 
     $wire.on('ventas-chart-update', (payload) => renderAll({
@@ -408,6 +441,7 @@
         tendenciaDiaria: payload.tendenciaDiaria,
         productos: payload.productos,
         proyeccion: payload.proyeccion,
+        tendenciaTrimestral: payload.tendenciaTrimestral,
     }));
 </script>
 @endscript

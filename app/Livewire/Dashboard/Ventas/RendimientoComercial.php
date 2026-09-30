@@ -414,6 +414,45 @@ class RendimientoComercial extends Component
             ->values();
     }
 
+    /**
+     * Ingreso por trimestre del AÑO EN CURSO (hasta el trimestre actual), con la
+     * variación % contra el trimestre inmediatamente anterior. El Q1 se compara
+     * contra el Q4 del año previo si hubo ventas en él; si el trimestre anterior
+     * no tuvo ingreso no se puede calcular un % y `variacion` queda en null.
+     * No depende del filtro Desde/Hasta (igual que `tendenciaMensual()`).
+     *
+     * @return Collection<int, array{label: string, ingreso: float, anterior: float|null, variacion: float|null}>
+     */
+    #[Computed]
+    public function tendenciaTrimestral(): Collection
+    {
+        $anoActual = (int) now()->format('Y');
+        $trimestreActual = (int) ceil(((int) now()->format('n')) / 3);
+
+        $porTrimestre = collect($this->negociaciones())
+            ->filter(fn (array $d) => filled($d['fecha_venta'] ?? null))
+            ->groupBy(fn (array $d) => (int) substr($d['fecha_venta'], 0, 4).'-Q'.(int) ceil(((int) substr($d['fecha_venta'], 5, 2)) / 3))
+            ->map(fn (Collection $grupo) => (float) $grupo->sum('valor'));
+
+        $serie = collect();
+        $anterior = $porTrimestre->get(($anoActual - 1).'-Q4');
+
+        for ($q = 1; $q <= $trimestreActual; $q++) {
+            $ingreso = (float) $porTrimestre->get("{$anoActual}-Q{$q}", 0);
+
+            $serie->push([
+                'label' => "T{$q} {$anoActual}",
+                'ingreso' => $ingreso,
+                'anterior' => $anterior,
+                'variacion' => $anterior !== null && $anterior > 0 ? round((($ingreso - $anterior) / $anterior) * 100, 1) : null,
+            ]);
+
+            $anterior = $ingreso;
+        }
+
+        return $serie;
+    }
+
     /** "2026-01" → "ene 2026" (nombre corto del mes en español + año, como en el mockup). */
     private function mesLabel(string $ym): string
     {
@@ -529,6 +568,7 @@ class RendimientoComercial extends Component
             productos: $this->productosMasVendidos->values()->all(),
             tendenciaMensual: $this->tendenciaMensual->values()->all(),
             proyeccion: $this->proyeccionCierreAno['meses'],
+            tendenciaTrimestral: $this->tendenciaTrimestral->values()->all(),
         );
     }
 
