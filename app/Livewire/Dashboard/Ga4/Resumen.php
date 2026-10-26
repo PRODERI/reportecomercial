@@ -306,6 +306,18 @@ class Resumen extends Component
         return $this->enRango('por_canal')->sum('engagedSessions') > 0;
     }
 
+    /**
+     * Motivos guardados por el conector cuando un reporte falló o fue rechazado, por nombre de
+     * reporte (ver GoogleAnalyticsService, `avisos`). Vacío si no hubo ninguno.
+     *
+     * @return array<string, string>
+     */
+    #[Computed]
+    public function avisos(): array
+    {
+        return (array) ($this->snapshot?->payload['avisos'] ?? []);
+    }
+
     /** Fuente / medio. @return Collection<int, array<string, mixed>> */
     #[Computed]
     public function porFuenteAgrupado(): Collection

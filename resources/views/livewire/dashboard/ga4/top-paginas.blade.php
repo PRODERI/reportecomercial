@@ -101,6 +101,13 @@
             @if (! $this->hayCalidad)
                 <flux:callout icon="information-circle" color="zinc">
                     Las métricas de calidad por página (tiempo, eventos clave y entradas) aparecerán tras el próximo refresh de datos. Pulsa "Actualizar datos" en el menú lateral.
+                    @if ($this->avisoCalidad)
+                        <br><span class="text-sm">Google rechazó pedir estas métricas junto con las páginas en el último refresh: <em>{{ $this->avisoCalidad }}</em></span>
+                    @endif
+                </flux:callout>
+            @elseif ($this->avisoCalidad)
+                <flux:callout icon="information-circle" color="amber">
+                    Algunas métricas de calidad no están disponibles: Google rechazó pedirlas junto con las páginas (<em>{{ $this->avisoCalidad }}</em>). Se muestran las que sí llegaron; las demás salen en 0.
                 </flux:callout>
             @else
                 <flux:field class="w-full sm:w-72">

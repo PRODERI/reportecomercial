@@ -153,6 +153,16 @@ class TopPaginas extends Component
     }
 
     /**
+     * Motivo guardado por el conector si Google rechazó métricas ampliadas de páginas (ver
+     * GoogleAnalyticsService, `avisos`). null si no hubo rechazo o el snapshot es anterior.
+     */
+    #[Computed]
+    public function avisoCalidad(): ?string
+    {
+        return $this->snapshot?->payload['avisos']['por_pagina'] ?? null;
+    }
+
+    /**
      * "Calidad por página": las 20 mejores según `$ordenCalidad`, ignorando páginas con pocas
      * vistas (un tiempo promedio sobre 3 visitas no significa nada).
      *

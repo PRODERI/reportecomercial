@@ -222,6 +222,9 @@
             @if ($this->porFuenteAgrupado->isEmpty())
                 <flux:callout icon="information-circle" color="zinc">
                     Sin datos de fuente y campaña en el rango. Si es un snapshot anterior a esta función, pulsa "Actualizar datos".
+                    @if (isset($this->avisos['por_fuente']))
+                        <br><span class="text-sm">Google respondió: <em>{{ $this->avisos['por_fuente'] }}</em></span>
+                    @endif
                 </flux:callout>
             @else
                 @php($pago = $this->pagoSinUtm)
@@ -304,6 +307,9 @@
             @if ($this->eventosClave->isEmpty())
                 <flux:callout icon="information-circle" color="zinc">
                     Sin eventos clave en el rango. Si es un snapshot anterior a esta función, pulsa "Actualizar datos"; si sigue vacío, no hay eventos marcados como clave en GA4.
+                    @if (isset($this->avisos['por_evento_clave']))
+                        <br><span class="text-sm">Google respondió: <em>{{ $this->avisos['por_evento_clave'] }}</em></span>
+                    @endif
                 </flux:callout>
             @else
                 <div class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-700">
@@ -373,7 +379,7 @@
                                         <td class="px-4 py-2 text-right">{{ $num($f['conversionRate'], 1) }}%</td>
                                     </tr>
                                 @empty
-                                    <tr><td colspan="6" class="px-4 py-6 text-center text-zinc-500">Sin datos en el rango. Si es un snapshot anterior a esta función, pulsa "Actualizar datos".</td></tr>
+                                    <tr><td colspan="6" class="px-4 py-6 text-center text-zinc-500">Sin datos en el rango. Si es un snapshot anterior a esta función, pulsa "Actualizar datos".@if (isset($this->avisos['por_'.($campo === 'dispositivo' ? 'dispositivo' : 'tipo_usuario')])) Google respondió: <em>{{ $this->avisos['por_'.($campo === 'dispositivo' ? 'dispositivo' : 'tipo_usuario')] }}</em>@endif</td></tr>
                                 @endforelse
                             </tbody>
                         </table>

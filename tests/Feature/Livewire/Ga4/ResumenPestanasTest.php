@@ -177,6 +177,18 @@ it('ranks page quality by engagement time and hides pages with too few views', f
     expect($c->instance()->calidadPaginas()->first()['pagePath'])->toBe('/blog');
 });
 
+it('shows why page quality metrics are missing when the connector stored a reason', function () {
+    DataSnapshot::create([
+        'source' => 'ga4', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null,
+        'payload' => [
+            'por_pagina' => [['date' => '20261001', 'pagePath' => '/inicio', 'screenPageViews' => 500, 'totalUsers' => 200]],
+            'avisos' => ['por_pagina' => 'Field entrances is incompatible with pagePath'],
+        ],
+    ]);
+
+    Livewire::test(TopPaginas::class)->assertOk()->assertSee('Field entrances is incompatible with pagePath');
+});
+
 it('shows a notice instead of page quality when the snapshot predates those metrics', function () {
     DataSnapshot::create([
         'source' => 'ga4', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null,

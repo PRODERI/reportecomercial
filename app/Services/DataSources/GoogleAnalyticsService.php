@@ -8,6 +8,7 @@ use App\Support\SourceCredentials;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -21,6 +22,9 @@ use Throwable;
  */
 class GoogleAnalyticsService implements DataSourceInterface
 {
+    /** Motivos de reportes ampliados rechazados o fallidos durante el extract() en curso. */
+    private array $avisos = [];
+
     /** Scope de solo lectura de GA4 Data API requerido por el JWT. */
     private const SCOPE = 'https://www.googleapis.com/auth/analytics.readonly';
 
@@ -72,15 +76,24 @@ class GoogleAnalyticsService implements DataSourceInterface
     /** Tope de páginas por reporte: corta el bucle si la API nunca dejara de devolver filas. */
     private const MAX_PAGES = 50;
 
-    /** Métricas por canal; si la API rechaza la combinación se cae a las dos originales. */
-    private const METRICS_CANAL = ['sessions', 'engagedSessions', 'keyEvents', 'userEngagementDuration'];
+    /**
+     * Juegos de métricas de MÁS a MENOS ampliado: si la API rechaza uno para esa combinación de
+     * dimensiones, se prueba el siguiente, así solo se pierde la métrica incompatible y no todas.
+     * El último de cada lista es el reporte original, que siempre funcionó.
+     */
+    private const JUEGOS_CANAL = [
+        ['sessions', 'engagedSessions', 'keyEvents', 'userEngagementDuration'],
+        ['sessions', 'engagedSessions', 'keyEvents'],
+        ['sessions', 'keyEvents'],
+    ];
 
-    private const METRICS_CANAL_BASE = ['sessions', 'keyEvents'];
-
-    /** Métricas por página; la duración, los eventos clave y `entrances` alimentan "Calidad por página". */
-    private const METRICS_PAGINA = ['screenPageViews', 'totalUsers', 'userEngagementDuration', 'keyEvents', 'entrances'];
-
-    private const METRICS_PAGINA_BASE = ['screenPageViews', 'totalUsers'];
+    /** Por página: la duración, los eventos clave y `entrances` alimentan "Calidad por página". */
+    private const JUEGOS_PAGINA = [
+        ['screenPageViews', 'totalUsers', 'userEngagementDuration', 'keyEvents', 'entrances'],
+        ['screenPageViews', 'totalUsers', 'userEngagementDuration', 'keyEvents'],
+        ['screenPageViews', 'totalUsers', 'userEngagementDuration'],
+        ['screenPageViews', 'totalUsers'],
+    ];
 
     /** Métricas de los reportes de audiencia / fuente: todas son por sesión y siempre compatibles. */
     private const METRICS_SESION = ['sessions', 'engagedSessions', 'keyEvents'];
@@ -96,6 +109,8 @@ class GoogleAnalyticsService implements DataSourceInterface
      */
     public function extract(string $startDate, string $endDate): array
     {
+        $this->avisos = [];
+
         $base = [
             'source' => $this->sourceName(),
             'extracted_at' => now()->toIso8601String(),
@@ -115,18 +130,18 @@ class GoogleAnalyticsService implements DataSourceInterface
 
             // Los tres reportes originales: si fallan, falla la fuente (como siempre).
             $porDia = $this->runReport($token, $startDate, $endDate, ['date'], self::METRICS);
-            $porCanal = $this->runReportConRespaldo($token, $startDate, $endDate, ['date', 'sessionDefaultChannelGroup'], self::METRICS_CANAL, self::METRICS_CANAL_BASE);
-            $porPagina = $this->runReportConRespaldo($token, $startDate, $endDate, ['date', 'pagePath'], self::METRICS_PAGINA, self::METRICS_PAGINA_BASE);
+            $porCanal = $this->runReportConRespaldo($token, $startDate, $endDate, ['date', 'sessionDefaultChannelGroup'], self::JUEGOS_CANAL, 'por_canal');
+            $porPagina = $this->runReportConRespaldo($token, $startDate, $endDate, ['date', 'pagePath'], self::JUEGOS_PAGINA, 'por_pagina');
 
             // Reportes complementarios (fuente/campaña, eventos clave, audiencia): cada uno es
             // independiente y, si falla, queda vacío sin afectar a la fuente ni a los demás.
-            $porFuente = $this->runReportSeguro($token, $startDate, $endDate, ['date', 'sessionSourceMedium', 'sessionCampaignName'], self::METRICS_SESION);
+            $porFuente = $this->runReportSeguro($token, $startDate, $endDate, ['date', 'sessionSourceMedium', 'sessionCampaignName'], self::METRICS_SESION, 'por_fuente');
             $porEventoClave = array_values(array_filter(
-                $this->runReportSeguro($token, $startDate, $endDate, ['date', 'eventName'], ['keyEvents']),
+                $this->runReportSeguro($token, $startDate, $endDate, ['date', 'eventName'], ['keyEvents'], 'por_evento_clave'),
                 fn (array $r) => ($r['keyEvents'] ?? 0) > 0,
             ));
-            $porDispositivo = $this->runReportSeguro($token, $startDate, $endDate, ['date', 'deviceCategory'], [...self::METRICS_SESION, 'activeUsers']);
-            $porTipoUsuario = $this->runReportSeguro($token, $startDate, $endDate, ['date', 'newVsReturning'], self::METRICS_SESION);
+            $porDispositivo = $this->runReportSeguro($token, $startDate, $endDate, ['date', 'deviceCategory'], [...self::METRICS_SESION, 'activeUsers'], 'por_dispositivo');
+            $porTipoUsuario = $this->runReportSeguro($token, $startDate, $endDate, ['date', 'newVsReturning'], self::METRICS_SESION, 'por_tipo_usuario');
 
             return array_merge($base, [
                 'status' => 'ok',
@@ -142,6 +157,9 @@ class GoogleAnalyticsService implements DataSourceInterface
                     'por_evento_clave' => $porEventoClave,
                     'por_dispositivo' => $porDispositivo,
                     'por_tipo_usuario' => $porTipoUsuario,
+                    // Motivo por el que un reporte ampliado se rechazó o falló (clave = nombre del
+                    // reporte). Se guarda en el snapshot para poder verlo en la UI sin acceso al log.
+                    'avisos' => $this->avisos,
                 ],
             ]);
         } catch (Throwable $e) {
@@ -278,39 +296,59 @@ class GoogleAnalyticsService implements DataSourceInterface
     }
 
     /**
-     * Pide el reporte con las métricas ampliadas y, si la API las rechaza para esa combinación
-     * de dimensiones, repite con las métricas originales: así ampliar un reporte existente
-     * nunca puede dejar sin datos a una vista que ya funcionaba.
+     * Pide el reporte probando los juegos de métricas de más a menos ampliado (ver JUEGOS_*): así
+     * ampliar un reporte existente nunca puede dejar sin datos a una vista que ya funcionaba. Si
+     * se usó un juego menor al primero, el motivo del primer rechazo queda en `avisos[$clave]`.
+     *
+     * @param  list<list<string>>  $juegos
      */
-    private function runReportConRespaldo(string $token, string $startDate, string $endDate, array $dimensions, array $metrics, array $metricsBase): array
+    private function runReportConRespaldo(string $token, string $startDate, string $endDate, array $dimensions, array $juegos, string $clave): array
     {
-        try {
-            return $this->runReport($token, $startDate, $endDate, $dimensions, $metrics);
-        } catch (Throwable $e) {
-            Log::channel('sources')->warning('GoogleAnalyticsService: métricas ampliadas rechazadas, se usan las originales', [
-                'dimensions' => $dimensions,
-                'message' => SecretMasker::mask($e->getMessage()),
-            ]);
+        $ultimo = count($juegos) - 1;
 
-            return $this->runReport($token, $startDate, $endDate, $dimensions, $metricsBase);
+        foreach ($juegos as $i => $metrics) {
+            try {
+                return $this->runReport($token, $startDate, $endDate, $dimensions, $metrics);
+            } catch (Throwable $e) {
+                if ($i === $ultimo) {
+                    throw $e;
+                }
+
+                $this->avisos[$clave] ??= $this->resumirError($e);
+                Log::channel('sources')->warning('GoogleAnalyticsService: métricas ampliadas rechazadas, se prueba un juego menor', [
+                    'reporte' => $clave,
+                    'metrics' => $metrics,
+                    'message' => SecretMasker::mask($e->getMessage()),
+                ]);
+            }
         }
+
+        return [];
     }
 
     /**
-     * Reporte complementario: si falla devuelve [] y lo registra, sin tumbar la extracción.
+     * Reporte complementario: si falla devuelve [], deja el motivo en `avisos[$clave]` y lo
+     * registra, sin tumbar la extracción.
      */
-    private function runReportSeguro(string $token, string $startDate, string $endDate, array $dimensions, array $metrics): array
+    private function runReportSeguro(string $token, string $startDate, string $endDate, array $dimensions, array $metrics, string $clave): array
     {
         try {
             return $this->runReport($token, $startDate, $endDate, $dimensions, $metrics);
         } catch (Throwable $e) {
+            $this->avisos[$clave] = $this->resumirError($e);
             Log::channel('sources')->warning('GoogleAnalyticsService: reporte complementario falló', [
-                'dimensions' => $dimensions,
+                'reporte' => $clave,
                 'message' => SecretMasker::mask($e->getMessage()),
             ]);
 
             return [];
         }
+    }
+
+    /** Mensaje de error enmascarado y acotado, apto para guardarlo en el snapshot y mostrarlo. */
+    private function resumirError(Throwable $e): string
+    {
+        return Str::limit(SecretMasker::mask($e->getMessage()), 300);
     }
 
     private function base64UrlEncode(string $data): string

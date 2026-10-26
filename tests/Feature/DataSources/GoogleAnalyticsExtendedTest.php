@@ -102,6 +102,46 @@ it('falls back to the original metrics when the extended ones are rejected', fun
         ->and($result['data']['por_canal'][0])->toHaveKeys(['sessions', 'keyEvents']);
 });
 
+it('drops only the incompatible metric and records why in the snapshot avisos', function () {
+    Http::fake([
+        'https://fake-oauth.test/token' => Http::response(['access_token' => 'fake-token']),
+        'https://analyticsdata.googleapis.com/*' => function ($request) {
+            // Simula a Google rechazando `entrances` con pagePath; todo lo demás es válido.
+            if (in_array('entrances', collect($request['metrics'])->pluck('name')->all())) {
+                return Http::response(['error' => ['message' => 'Field entrances is incompatible with pagePath']], 400);
+            }
+
+            return respuestaGa4($request, [['20260801', '/inicio', 10, 10, 5, 2, 7]]);
+        },
+    ]);
+
+    $data = (new GoogleAnalyticsService)->extract('2026-08-01', '2026-08-01')['data'];
+
+    // Conserva duración y eventos clave (el juego sin `entrances`), en vez de caer al reporte mínimo.
+    expect(array_keys($data['por_pagina'][0]))->toContain('userEngagementDuration', 'keyEvents')
+        ->and($data['por_pagina'][0])->not->toHaveKey('entrances')
+        ->and($data['avisos']['por_pagina'])->toContain('entrances')
+        ->and($data['avisos'])->not->toHaveKey('por_canal');
+});
+
+it('records the reason when a complementary report fails', function () {
+    Http::fake([
+        'https://fake-oauth.test/token' => Http::response(['access_token' => 'fake-token']),
+        'https://analyticsdata.googleapis.com/*' => function ($request) {
+            if (in_array('eventName', collect($request['dimensions'])->pluck('name')->all())) {
+                return Http::response(['error' => ['message' => 'Quota exhausted']], 429);
+            }
+
+            return respuestaGa4($request, []);
+        },
+    ]);
+
+    $data = (new GoogleAnalyticsService)->extract('2026-08-01', '2026-08-01')['data'];
+
+    expect($data['por_evento_clave'])->toBe([])
+        ->and($data['avisos']['por_evento_clave'])->not->toBeEmpty();
+});
+
 it('keeps the source ok and leaves a complementary report empty when only that report fails', function () {
     Http::fake([
         'https://fake-oauth.test/token' => Http::response(['access_token' => 'fake-token']),
