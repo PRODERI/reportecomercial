@@ -47,6 +47,9 @@
                         <flux:sidebar.item :href="route('ventas.rendimiento-comercial')" :current="request()->routeIs('ventas.rendimiento-comercial')" wire:navigate>
                             {{ __('Rendimiento Comercial') }}
                         </flux:sidebar.item>
+                        <flux:sidebar.item :href="route('ventas.vendedores')" :current="request()->routeIs('ventas.vendedores')" wire:navigate>
+                            {{ __('Rendimiento por Vendedor') }}
+                        </flux:sidebar.item>
                     </flux:sidebar.group>
                 @endif
 

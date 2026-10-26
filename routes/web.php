@@ -8,6 +8,7 @@ use App\Livewire\Dashboard\Ga4\TopPaginas;
 use App\Livewire\Dashboard\Landing;
 use App\Livewire\Dashboard\Users\Index as UsersIndex;
 use App\Livewire\Dashboard\Ventas\RendimientoComercial;
+use App\Livewire\Dashboard\Ventas\Vendedores;
 use Illuminate\Support\Facades\Route;
 
 // La página principal es el login (registro público deshabilitado, ver
@@ -26,6 +27,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('ga4/top-paginas', TopPaginas::class)->name('ga4.top-paginas');
 
     Route::get('ventas/rendimiento-comercial', RendimientoComercial::class)->name('ventas.rendimiento-comercial');
+    Route::get('ventas/vendedores', Vendedores::class)->name('ventas.vendedores');
 
     // Solo admin: gestión de usuarios (registro público deshabilitado, ver
     // config/fortify.php). El propio componente además valida

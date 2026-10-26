@@ -5,6 +5,7 @@ namespace App\Livewire\Dashboard\Ventas;
 use App\Livewire\Concerns\FiltersDateRange;
 use App\Models\DataSnapshot;
 use App\Models\SalesGoal;
+use App\Support\GoalProrator;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -257,30 +258,11 @@ class RendimientoComercial extends Component
     #[Computed]
     public function metaRango(): float
     {
-        if ($this->desde === '' || $this->hasta === '') {
-            return 0.0;
-        }
+        $montos = SalesGoal::all()
+            ->mapWithKeys(fn (SalesGoal $g) => [sprintf('%04d-%02d', $g->year, $g->month) => (float) $g->target_amount])
+            ->all();
 
-        $metas = SalesGoal::all()->keyBy(fn (SalesGoal $g) => sprintf('%04d-%02d', $g->year, $g->month));
-
-        $inicio = Carbon::parse($this->desde);
-        $fin = Carbon::parse($this->hasta);
-        $total = 0.0;
-        $cursor = $inicio->copy()->startOfMonth();
-
-        while ($cursor->lte($fin)) {
-            $meta = $metas->get($cursor->format('Y-m'));
-            $objetivo = $meta ? (float) $meta->target_amount : 0.0;
-
-            $inicioTramo = $cursor->copy()->max($inicio);
-            $finTramo = $cursor->copy()->endOfMonth()->min($fin);
-            $diasCubiertos = $inicioTramo->diffInDays($finTramo) + 1;
-
-            $total += $objetivo * ($diasCubiertos / $cursor->daysInMonth);
-            $cursor->addMonthNoOverflow()->startOfMonth();
-        }
-
-        return $total;
+        return GoalProrator::forRange($montos, $this->desde, $this->hasta);
     }
 
     #[Computed]
@@ -300,6 +282,7 @@ class RendimientoComercial extends Component
                 $count = $grupo->count();
 
                 return [
+                    'vendedor_id' => (string) $vendedorId,
                     'vendedor' => $this->vendedoresPorId()[$vendedorId] ?? "#{$vendedorId}",
                     'ingreso' => $ingreso,
                     'negociaciones' => $count,

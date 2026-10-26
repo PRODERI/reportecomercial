@@ -26,6 +26,13 @@ class RefreshDataSourceJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    /**
+     * El CRM pagina ~200 leads por request y el embudo completo son varias
+     * decenas de páginas; el default de 60s del worker no alcanza. Debe ser
+     * menor que `retry_after` de la conexión `database` (config/queue.php).
+     */
+    public int $timeout = 600;
+
     public function __construct(
         public string $source,
         public string $startDate,

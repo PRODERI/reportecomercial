@@ -53,8 +53,8 @@ it('extracts and normalizes crm_acoficum data into the common schema', function 
     expect($result['data']['productos_vendidos'][0]['producto'])->toBe('Membresía');
     expect($result['data']['origenes'][0])->toBe(['id' => 'Página Web', 'nombre' => 'Página Web']);
 
-    Http::assertSent(fn ($request) => $request['stage_code'] === 'won'
-        && $request['date_field'] === 'closed_at'
+    Http::assertSent(fn ($request) => ($request['stage_code'] ?? null) === 'won'
+        && ($request['date_field'] ?? null) === 'closed_at'
         && $request->hasHeader('Authorization', 'Bearer testtoken'));
 });
 
@@ -112,6 +112,51 @@ it('returns a controlled error status when the network call fails', function () 
     expect($result['status'])->toBe('error');
     expect($result['error_message'])->not->toBeNull();
     expect($result['data'])->toBe([]);
+});
+
+it('stores a slim funnel of all leads in any stage, without personal data', function () {
+    Http::fake(function ($request) {
+        $won = ($request['stage_code'] ?? null) === 'won';
+
+        return Http::response([
+            'data' => $won
+                ? [['id' => 1, 'title' => 'Won', 'value' => 100, 'owner' => ['id' => 1, 'name' => 'Daniel Arroyo'], 'source' => 'WEB', 'products' => []]]
+                : [
+                    ['id' => 1, 'value' => 100, 'owner' => ['id' => 1, 'name' => 'Daniel Arroyo'], 'stage_code' => 'won', 'stage' => 'CERRADO GANADO', 'source' => 'WEB', 'created_at' => '2026-01-01T00:00:00+00:00', 'updated_at' => '2026-02-01T10:00:00+00:00', 'contact' => ['emails' => ['x@y.z']]],
+                    ['id' => 2, 'value' => 0, 'owner' => ['id' => 2, 'name' => 'Mariana Marquez'], 'stage_code' => 'en-gestion', 'stage' => 'EN GESTIÓN', 'source' => null, 'created_at' => '2026-01-03T00:00:00+00:00'],
+                ],
+            'meta' => ['current_page' => 1, 'last_page' => 1],
+        ]);
+    });
+
+    $result = (new CrmAcoficumService)->extract('2026-01-01', '2026-01-31');
+
+    expect($result['status'])->toBe('ok');
+    expect($result['data']['leads'])->toHaveCount(2);
+    expect($result['data']['leads'][1])->toMatchArray(['id' => 2, 'vendedor_id' => 2, 'etapa_codigo' => 'en-gestion', 'fecha_creacion' => '2026-01-03']);
+    expect(json_encode($result['data']['leads']))->not->toContain('x@y.z');
+    // Un vendedor sin ventas ganadas igual aparece (viene del embudo completo).
+    expect(collect($result['data']['vendedores'])->pluck('nombre')->all())->toContain('Mariana Marquez');
+});
+
+it('keeps won deals and flags the snapshot as partial when the full funnel fails', function () {
+    Http::fake(function ($request) {
+        if (($request['stage_code'] ?? null) === 'won') {
+            return Http::response([
+                'data' => [['id' => 1, 'title' => 'Won', 'value' => 100, 'owner' => ['id' => 1, 'name' => 'A'], 'source' => 'WEB', 'products' => []]],
+                'meta' => ['current_page' => 1, 'last_page' => 1],
+            ]);
+        }
+
+        return Http::response([], 500);
+    });
+
+    $result = (new CrmAcoficumService)->extract('2026-01-01', '2026-01-31');
+
+    expect($result['status'])->toBe('partial');
+    expect($result['error_message'])->not->toBeNull();
+    expect($result['data']['negociaciones_ganadas'])->toHaveCount(1);
+    expect($result['data'])->not->toHaveKey('leads');
 });
 
 it('reports invalid config without making any request', function () {

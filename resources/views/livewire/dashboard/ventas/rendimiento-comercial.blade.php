@@ -187,7 +187,11 @@
                     <tbody>
                         @foreach ($this->porVendedor as $fila)
                             <tr class="border-t border-neutral-100 dark:border-neutral-800">
-                                <td class="px-4 py-2">{{ $fila['vendedor'] }}</td>
+                                <td class="px-4 py-2">
+                                    <a href="{{ route('ventas.vendedores', ['vendedor' => $fila['vendedor_id']]) }}" wire:navigate class="font-medium text-amber-600 hover:underline">
+                                        {{ $fila['vendedor'] }}
+                                    </a>
+                                </td>
                                 <td class="px-4 py-2">{{ number_format($fila['negociaciones'], 0, ',', '.') }}</td>
                                 <td class="px-4 py-2">${{ number_format($fila['ingreso'], 0, ',', '.') }}</td>
                                 <td class="px-4 py-2">${{ number_format($fila['ticket_promedio'], 0, ',', '.') }}</td>

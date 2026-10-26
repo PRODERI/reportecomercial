@@ -66,7 +66,23 @@ class CrmAcoficumService implements DataSourceInterface
             $leads = $this->getWonLeads($startDate, $endDate);
             $moneda = config('services.crm_acoficum.currency');
 
-            $vendedores = collect($leads)
+            /**
+             * Embudo completo (todas las etapas, sin filtro de fecha). Se aísla
+             * del bloque de ganadas: si falla, `RendimientoComercial` sigue
+             * funcionando con su dato y el snapshot queda como `partial`.
+             */
+            $todos = null;
+            $errorEmbudo = null;
+
+            try {
+                $todos = $this->getAllLeads();
+            } catch (Throwable $e) {
+                $errorEmbudo = SecretMasker::mask($e->getMessage());
+                Log::channel('sources')->error('CrmAcoficumService: no se pudo cargar el embudo completo', ['message' => $errorEmbudo]);
+            }
+
+            $vendedores = collect($todos ?? [])
+                ->merge($leads)
                 ->filter(fn (array $l) => filled($l['owner']['id'] ?? null))
                 ->unique(fn (array $l) => $l['owner']['id'])
                 ->map(fn (array $l) => [
@@ -118,15 +134,21 @@ class CrmAcoficumService implements DataSourceInterface
                 ->values()
                 ->all();
 
+            $data = [
+                'vendedores' => $vendedores,
+                'negociaciones_ganadas' => $negociaciones,
+                'productos_vendidos' => $productos,
+                'origenes' => $origenes,
+            ];
+
+            if ($todos !== null) {
+                $data['leads'] = $this->normalizeLeads($todos);
+            }
+
             return array_merge($base, [
-                'status' => 'ok',
-                'error_message' => null,
-                'data' => [
-                    'vendedores' => $vendedores,
-                    'negociaciones_ganadas' => $negociaciones,
-                    'productos_vendidos' => $productos,
-                    'origenes' => $origenes,
-                ],
+                'status' => $errorEmbudo === null ? 'ok' : 'partial',
+                'error_message' => $errorEmbudo === null ? null : 'Embudo completo no disponible: '.$errorEmbudo,
+                'data' => $data,
             ]);
         } catch (Throwable $e) {
             $message = SecretMasker::mask($e->getMessage());
@@ -158,16 +180,33 @@ class CrmAcoficumService implements DataSourceInterface
      */
     public function getWonLeads(string $startDate, string $endDate): array
     {
+        return $this->fetchLeads([
+            'from' => $startDate,
+            'to' => $endDate,
+            'date_field' => 'closed_at',
+            'stage_code' => 'won',
+        ]);
+    }
+
+    /**
+     * Todos los leads del CRM en cualquier etapa y sin filtro de fecha: el
+     * embudo por vendedor necesita los abiertos de hoy y los creados en
+     * cualquier rango, y el filtrado Desde/Hasta ocurre en la vista.
+     */
+    public function getAllLeads(): array
+    {
+        return $this->fetchLeads([]);
+    }
+
+    /** Pagina `api/reports/leads` con `meta.last_page` hasta agotar los resultados. */
+    private function fetchLeads(array $filters): array
+    {
         $leads = [];
         $page = 1;
         $lastPage = 1;
 
         do {
-            $response = $this->client()->get('api/reports/leads', [
-                'from' => $startDate,
-                'to' => $endDate,
-                'date_field' => 'closed_at',
-                'stage_code' => 'won',
+            $response = $this->client()->get('api/reports/leads', $filters + [
                 'per_page' => self::PER_PAGE,
                 'page' => $page,
             ])->throw();
@@ -178,6 +217,27 @@ class CrmAcoficumService implements DataSourceInterface
         } while ($page <= $lastPage);
 
         return $leads;
+    }
+
+    /**
+     * Versión mínima de cada lead para el embudo. A propósito NO se guardan
+     * contacto, teléfonos, correos ni productos: el snapshot se versiona en
+     * cada refresh y con miles de leads el payload crecería sin necesidad
+     * (y sin exponer datos personales de clientes en `data_snapshots`).
+     */
+    private function normalizeLeads(array $leads): array
+    {
+        return collect($leads)->map(fn (array $l) => [
+            'id' => $l['id'],
+            'vendedor_id' => $l['owner']['id'] ?? null,
+            'etapa_codigo' => $l['stage_code'] ?? null,
+            'etapa' => $l['stage'] ?? null,
+            'valor' => (float) ($l['value'] ?? 0),
+            'origen_id' => $l['source'] ?? null,
+            'fecha_creacion' => $this->dateOnly($l['created_at'] ?? null),
+            'fecha_actualizacion' => $this->dateOnly($l['updated_at'] ?? null),
+            'fecha_cierre' => $this->dateOnly($l['closed_at'] ?? null),
+        ])->values()->all();
     }
 
     /** La API ya devuelve ISO 8601; nos quedamos solo con "YYYY-MM-DD". */
