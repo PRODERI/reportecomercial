@@ -1,4 +1,4 @@
-<div class="flex flex-col gap-6">
+<div class="flex flex-col gap-6" x-data="{ vista: 'vistas' }">
     <div>
         <flux:heading size="xl">Google Analytics — Top Páginas{{ str_ends_with($source, '_proderi') ? ' · Proderi' : '' }}</flux:heading>
         <flux:text class="mt-1 text-zinc-500">
@@ -36,6 +36,16 @@
             </flux:field>
         </div>
 
+        <div class="flex gap-1 border-b border-neutral-200 dark:border-neutral-700">
+            <button type="button" x-on:click="vista = 'vistas'"
+                x-bind:class="vista === 'vistas' ? 'border-b-2 border-red-600 font-semibold text-zinc-900 dark:text-white' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-white'"
+                class="px-4 py-2 text-sm">Más vistas</button>
+            <button type="button" x-on:click="vista = 'calidad'"
+                x-bind:class="vista === 'calidad' ? 'border-b-2 border-red-600 font-semibold text-zinc-900 dark:text-white' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-white'"
+                class="px-4 py-2 text-sm">Calidad por página</button>
+        </div>
+
+        <div x-show="vista === 'vistas'" class="flex flex-col gap-6">
         <div class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-700">
             <flux:heading size="lg">Páginas con más tráfico</flux:heading>
             <div wire:ignore id="ga4-top-paginas-chart-wrap" class="mt-4">
@@ -83,6 +93,56 @@
                     <flux:button size="sm" variant="ghost" wire:click="paginaTablaSiguiente" :disabled="$paginaTabla >= $this->totalPaginasTabla()">Siguiente</flux:button>
                 </div>
             </div>
+        </div>
+        </div>
+
+        {{-- Calidad por página --}}
+        <div x-show="vista === 'calidad'" x-cloak class="flex flex-col gap-3">
+            @if (! $this->hayCalidad)
+                <flux:callout icon="information-circle" color="zinc">
+                    Las métricas de calidad por página (tiempo, eventos clave y entradas) aparecerán tras el próximo refresh de datos. Pulsa "Actualizar datos" en el menú lateral.
+                </flux:callout>
+            @else
+                <flux:field class="w-full sm:w-72">
+                    <flux:label>Ordenar por</flux:label>
+                    <flux:select wire:model.live="ordenCalidad">
+                        <option value="tiempo">Tiempo por usuario</option>
+                        <option value="eventos">Eventos clave</option>
+                        <option value="entradas">Entradas (primera página de la visita)</option>
+                        <option value="vistas">Vistas</option>
+                    </flux:select>
+                </flux:field>
+
+                <div class="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-700">
+                    <table class="w-full text-sm">
+                        <thead class="bg-neutral-50 text-left text-xs text-zinc-500 dark:bg-neutral-800">
+                            <tr>
+                                <th class="px-4 py-2">Página</th>
+                                <th class="px-4 py-2 text-right">Vistas</th>
+                                <th class="px-4 py-2 text-right">Tiempo por usuario</th>
+                                <th class="px-4 py-2 text-right">Eventos clave</th>
+                                <th class="px-4 py-2 text-right">Entradas</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse ($this->calidadPaginas as $p)
+                                <tr class="border-t border-neutral-100 dark:border-neutral-800" wire:key="cal-{{ $loop->index }}-{{ $p['pagePath'] }}">
+                                    <td class="px-4 py-2 font-mono text-xs">{{ $p['pagePath'] }}</td>
+                                    <td class="px-4 py-2 text-right">{{ number_format($p['screenPageViews'], 0, ',', '.') }}</td>
+                                    <td class="px-4 py-2 text-right">{{ sprintf('%d:%02d', intdiv((int) $p['tiempoUsuario'], 60), ((int) $p['tiempoUsuario']) % 60) }}</td>
+                                    <td class="px-4 py-2 text-right">{{ number_format($p['keyEvents'], 0, ',', '.') }}</td>
+                                    <td class="px-4 py-2 text-right">{{ number_format($p['entrances'], 0, ',', '.') }}</td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="5" class="px-4 py-6 text-center text-zinc-500">Ninguna página llegó a 20 vistas en el rango seleccionado.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+            <flux:text class="text-xs text-zinc-500">
+                Qué páginas atraen y retienen, no solo cuáles reciben más visitas. Tiempo por usuario: cuánto permanece activa cada persona en la página; si una página muy visitada tiene un tiempo muy bajo, la gente llega pero se va. Eventos clave: acciones importantes registradas en esa página. Entradas: cuántas visitas empezaron en ella, es decir, qué páginas funcionan como puerta de entrada al sitio. Solo se listan páginas con 20 vistas o más.
+            </flux:text>
         </div>
     @endif
 </div>

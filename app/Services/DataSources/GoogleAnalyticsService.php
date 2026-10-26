@@ -66,6 +66,25 @@ class GoogleAnalyticsService implements DataSourceInterface
      */
     private const METRICS = ['sessions', 'activeUsers', 'newUsers', 'engagedSessions', 'screenPageViews', 'keyEvents', 'averageSessionDuration'];
 
+    /** Filas por petición a runReport (el máximo de la API es 250.000; el valor por defecto, 10.000, truncaba el histórico). */
+    private const PAGE_SIZE = 100000;
+
+    /** Tope de páginas por reporte: corta el bucle si la API nunca dejara de devolver filas. */
+    private const MAX_PAGES = 50;
+
+    /** Métricas por canal; si la API rechaza la combinación se cae a las dos originales. */
+    private const METRICS_CANAL = ['sessions', 'engagedSessions', 'keyEvents', 'userEngagementDuration'];
+
+    private const METRICS_CANAL_BASE = ['sessions', 'keyEvents'];
+
+    /** Métricas por página; la duración, los eventos clave y `entrances` alimentan "Calidad por página". */
+    private const METRICS_PAGINA = ['screenPageViews', 'totalUsers', 'userEngagementDuration', 'keyEvents', 'entrances'];
+
+    private const METRICS_PAGINA_BASE = ['screenPageViews', 'totalUsers'];
+
+    /** Métricas de los reportes de audiencia / fuente: todas son por sesión y siempre compatibles. */
+    private const METRICS_SESION = ['sessions', 'engagedSessions', 'keyEvents'];
+
     /**
      * Extrae 3 vistas del mismo rango (por día, por canal, por página) y
      * las normaliza al esquema común. Todas traen la dimensión `date`
@@ -94,9 +113,20 @@ class GoogleAnalyticsService implements DataSourceInterface
         try {
             $token = $this->getAccessToken();
 
+            // Los tres reportes originales: si fallan, falla la fuente (como siempre).
             $porDia = $this->runReport($token, $startDate, $endDate, ['date'], self::METRICS);
-            $porCanal = $this->runReport($token, $startDate, $endDate, ['date', 'sessionDefaultChannelGroup'], ['sessions', 'keyEvents']);
-            $porPagina = $this->runReport($token, $startDate, $endDate, ['date', 'pagePath'], ['screenPageViews', 'totalUsers']);
+            $porCanal = $this->runReportConRespaldo($token, $startDate, $endDate, ['date', 'sessionDefaultChannelGroup'], self::METRICS_CANAL, self::METRICS_CANAL_BASE);
+            $porPagina = $this->runReportConRespaldo($token, $startDate, $endDate, ['date', 'pagePath'], self::METRICS_PAGINA, self::METRICS_PAGINA_BASE);
+
+            // Reportes complementarios (fuente/campaña, eventos clave, audiencia): cada uno es
+            // independiente y, si falla, queda vacío sin afectar a la fuente ni a los demás.
+            $porFuente = $this->runReportSeguro($token, $startDate, $endDate, ['date', 'sessionSourceMedium', 'sessionCampaignName'], self::METRICS_SESION);
+            $porEventoClave = array_values(array_filter(
+                $this->runReportSeguro($token, $startDate, $endDate, ['date', 'eventName'], ['keyEvents']),
+                fn (array $r) => ($r['keyEvents'] ?? 0) > 0,
+            ));
+            $porDispositivo = $this->runReportSeguro($token, $startDate, $endDate, ['date', 'deviceCategory'], [...self::METRICS_SESION, 'activeUsers']);
+            $porTipoUsuario = $this->runReportSeguro($token, $startDate, $endDate, ['date', 'newVsReturning'], self::METRICS_SESION);
 
             return array_merge($base, [
                 'status' => 'ok',
@@ -108,6 +138,10 @@ class GoogleAnalyticsService implements DataSourceInterface
                     // (ver comentario arriba), la vista TopPaginas filtra
                     // por rango y agrupa/ordena/recorta después.
                     'por_pagina' => $porPagina,
+                    'por_fuente' => $porFuente,
+                    'por_evento_clave' => $porEventoClave,
+                    'por_dispositivo' => $porDispositivo,
+                    'por_tipo_usuario' => $porTipoUsuario,
                 ],
             ]);
         } catch (Throwable $e) {
@@ -190,20 +224,29 @@ class GoogleAnalyticsService implements DataSourceInterface
     {
         $propertyId = SourceCredentials::get($this->sourceName().'.property_id');
 
-        $response = Http::withToken($token)
-            ->retry(3, 200)
-            ->post(self::DATA_API_BASE."/properties/{$propertyId}:runReport", [
-                'dateRanges' => [['startDate' => $startDate, 'endDate' => $endDate]],
-                'dimensions' => collect($dimensions)->map(fn (string $d) => ['name' => $d])->all(),
-                'metrics' => collect($metrics)->map(fn (string $m) => ['name' => $m])->all(),
-            ])
-            ->throw();
+        $resultado = [];
+        $offset = 0;
 
-        $dimensionHeaders = collect($response->json('dimensionHeaders', []))->pluck('name')->all();
-        $metricHeaders = collect($response->json('metricHeaders', []))->pluck('name')->all();
+        // La API devuelve como máximo `limit` filas por petición (10.000 si no se indica) y
+        // avisa el total en `rowCount`: se pagina con `offset` hasta cubrirlo, para que un
+        // histórico largo (p. ej. día × página) no quede truncado en silencio.
+        for ($pagina = 0; $pagina < self::MAX_PAGES; $pagina++) {
+            $response = Http::withToken($token)
+                ->retry(3, 200)
+                ->post(self::DATA_API_BASE."/properties/{$propertyId}:runReport", [
+                    'dateRanges' => [['startDate' => $startDate, 'endDate' => $endDate]],
+                    'dimensions' => collect($dimensions)->map(fn (string $d) => ['name' => $d])->all(),
+                    'metrics' => collect($metrics)->map(fn (string $m) => ['name' => $m])->all(),
+                    'limit' => $this->pageSize(),
+                    'offset' => $offset,
+                ])
+                ->throw();
 
-        return collect($response->json('rows', []))
-            ->map(function (array $row) use ($dimensionHeaders, $metricHeaders) {
+            $dimensionHeaders = collect($response->json('dimensionHeaders', []))->pluck('name')->all();
+            $metricHeaders = collect($response->json('metricHeaders', []))->pluck('name')->all();
+            $filas = $response->json('rows', []);
+
+            foreach ($filas as $row) {
                 $values = [];
 
                 foreach ($dimensionHeaders as $i => $name) {
@@ -214,10 +257,60 @@ class GoogleAnalyticsService implements DataSourceInterface
                     $values[$name] = (float) ($row['metricValues'][$i]['value'] ?? 0);
                 }
 
-                return $values;
-            })
-            ->values()
-            ->all();
+                $resultado[] = $values;
+            }
+
+            $offset += count($filas);
+            $total = (int) $response->json('rowCount', 0);
+
+            if (count($filas) < $this->pageSize() || ($total > 0 && $offset >= $total)) {
+                break;
+            }
+        }
+
+        return $resultado;
+    }
+
+    /** Filas por petición; método aparte para poder probar la paginación con páginas pequeñas. */
+    protected function pageSize(): int
+    {
+        return self::PAGE_SIZE;
+    }
+
+    /**
+     * Pide el reporte con las métricas ampliadas y, si la API las rechaza para esa combinación
+     * de dimensiones, repite con las métricas originales: así ampliar un reporte existente
+     * nunca puede dejar sin datos a una vista que ya funcionaba.
+     */
+    private function runReportConRespaldo(string $token, string $startDate, string $endDate, array $dimensions, array $metrics, array $metricsBase): array
+    {
+        try {
+            return $this->runReport($token, $startDate, $endDate, $dimensions, $metrics);
+        } catch (Throwable $e) {
+            Log::channel('sources')->warning('GoogleAnalyticsService: métricas ampliadas rechazadas, se usan las originales', [
+                'dimensions' => $dimensions,
+                'message' => SecretMasker::mask($e->getMessage()),
+            ]);
+
+            return $this->runReport($token, $startDate, $endDate, $dimensions, $metricsBase);
+        }
+    }
+
+    /**
+     * Reporte complementario: si falla devuelve [] y lo registra, sin tumbar la extracción.
+     */
+    private function runReportSeguro(string $token, string $startDate, string $endDate, array $dimensions, array $metrics): array
+    {
+        try {
+            return $this->runReport($token, $startDate, $endDate, $dimensions, $metrics);
+        } catch (Throwable $e) {
+            Log::channel('sources')->warning('GoogleAnalyticsService: reporte complementario falló', [
+                'dimensions' => $dimensions,
+                'message' => SecretMasker::mask($e->getMessage()),
+            ]);
+
+            return [];
+        }
     }
 
     private function base64UrlEncode(string $data): string

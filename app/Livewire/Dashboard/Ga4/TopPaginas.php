@@ -37,6 +37,17 @@ class TopPaginas extends Component
 
     private const POR_PAGINA_TABLA = 20;
 
+    /** Páginas con menos vistas que esto no entran en "Calidad por página" (promedios sin significado). */
+    private const MIN_VISTAS_CALIDAD = 20;
+
+    /** Opciones de orden de "Calidad por página" => campo del agrupado. */
+    private const ORDENES_CALIDAD = [
+        'tiempo' => 'tiempoUsuario',
+        'eventos' => 'keyEvents',
+        'entradas' => 'entrances',
+        'vistas' => 'screenPageViews',
+    ];
+
     /**
      * Fuente que alimenta la vista (Acoficum o Proderi): el mismo componente
      * sirve a las dos empresas y se distinguen por el default de la ruta.
@@ -48,6 +59,9 @@ class TopPaginas extends Component
     public ?DataSnapshot $snapshot = null;
 
     public int $paginaTabla = 1;
+
+    /** Orden de "Calidad por página": tiempo | eventos | entradas | vistas. */
+    public string $ordenCalidad = 'tiempo';
 
     /** Memoización dentro del mismo request; nunca se sincroniza por Livewire (no es pública). */
     private ?array $porPaginaCompletoCache = null;
@@ -98,11 +112,20 @@ class TopPaginas extends Component
     {
         $agrupado = $this->filterByDate(collect($this->porPaginaCompleto()), 'fecha')
             ->groupBy('pagePath')
-            ->map(fn (Collection $filas, string $pagePath) => [
-                'pagePath' => $pagePath,
-                'screenPageViews' => (float) $filas->sum('screenPageViews'),
-                'totalUsers' => (float) $filas->sum('totalUsers'),
-            ])
+            ->map(function (Collection $filas, string $pagePath) {
+                $usuarios = (float) $filas->sum('totalUsers');
+                $duracion = (float) $filas->sum('userEngagementDuration');
+
+                return [
+                    'pagePath' => $pagePath,
+                    'screenPageViews' => (float) $filas->sum('screenPageViews'),
+                    'totalUsers' => $usuarios,
+                    // Calidad por página (0 en snapshots anteriores a esas métricas, ver hayCalidad()).
+                    'tiempoUsuario' => $usuarios > 0 ? round($duracion / $usuarios) : 0.0,
+                    'keyEvents' => (float) $filas->sum('keyEvents'),
+                    'entrances' => (float) $filas->sum('entrances'),
+                ];
+            })
             ->sortByDesc('screenPageViews')
             ->values();
 
@@ -119,6 +142,34 @@ class TopPaginas extends Component
         return $this->porPaginaAgrupado()->take(20);
     }
 
+    /**
+     * ¿Trae el snapshot las métricas de calidad por página? Los refresh anteriores a esa
+     * ampliación solo tenían vistas y usuarios.
+     */
+    #[Computed]
+    public function hayCalidad(): bool
+    {
+        return $this->porPaginaAgrupado()->sum('entrances') > 0 || $this->porPaginaAgrupado()->sum('tiempoUsuario') > 0;
+    }
+
+    /**
+     * "Calidad por página": las 20 mejores según `$ordenCalidad`, ignorando páginas con pocas
+     * vistas (un tiempo promedio sobre 3 visitas no significa nada).
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    #[Computed]
+    public function calidadPaginas(): Collection
+    {
+        $campo = self::ORDENES_CALIDAD[$this->ordenCalidad] ?? 'tiempoUsuario';
+
+        return $this->porPaginaAgrupado()
+            ->filter(fn (array $p) => $p['screenPageViews'] >= self::MIN_VISTAS_CALIDAD)
+            ->sortByDesc($campo)
+            ->take(20)
+            ->values();
+    }
+
     /** @return Collection<int, array<string, mixed>> Página actual de la tabla "Detalle por página". */
     #[Computed]
     public function paginaTablaItems(): Collection
@@ -132,6 +183,13 @@ class TopPaginas extends Component
     public function totalPaginasTabla(): int
     {
         return (int) max(1, ceil($this->porPaginaAgrupado()->count() / self::POR_PAGINA_TABLA));
+    }
+
+    public function updatedOrdenCalidad(): void
+    {
+        if (! array_key_exists($this->ordenCalidad, self::ORDENES_CALIDAD)) {
+            $this->ordenCalidad = 'tiempo';
+        }
     }
 
     public function paginaTablaAnterior(): void
