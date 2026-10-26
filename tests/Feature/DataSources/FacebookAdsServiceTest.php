@@ -137,6 +137,7 @@ it('splits page insights requests into windows of at most 90 days (Meta limits s
         + 1 // intercambio por page access token
         + (2 * 3) // 2 métricas × 3 ventanas de 90/90/21 días
         + 1 // campañas activas
+        + 1 // estado/objetivo/presupuesto de campañas
     );
 });
 
@@ -160,6 +161,86 @@ it('keeps the cursor and query of paging.next when fetching campaign insights pa
 
     Http::assertSent(fn ($request) => str_contains($request->url(), 'after=CURSOR2')
         && str_contains($request->url(), 'time_increment=1'));
+});
+
+it('extracts only messaging conversations as `mensajes`, separate from the all-actions `conversiones`', function () {
+    Http::fake([
+        'https://graph.facebook.com/*/act_123456/insights*' => Http::response([
+            'data' => [[
+                'date_start' => '2026-10-01', 'campaign_name' => 'Video', 'spend' => '10', 'impressions' => '10', 'clicks' => '1', 'reach' => '5',
+                'actions' => [
+                    ['action_type' => 'video_view', 'value' => '100'],
+                    ['action_type' => 'onsite_conversion.messaging_conversation_started_7d', 'value' => '7'],
+                ],
+            ], [
+                'date_start' => '2026-10-02', 'campaign_name' => 'Video', 'spend' => '10', 'impressions' => '10', 'clicks' => '1', 'reach' => '5',
+            ]],
+        ]),
+    ]);
+
+    $rows = (new FacebookAdsService)->getCampaignInsights('2026-10-01', '2026-10-02');
+
+    expect($rows[0]['mensajes'])->toBe(7.0)
+        ->and($rows[0]['conversiones'])->toBe(107.0)
+        ->and($rows[1]['mensajes'])->toBe(0.0);
+});
+
+it('extracts link quality and video retention fields, and tolerates rows without them', function () {
+    Http::fake([
+        'https://graph.facebook.com/*/act_123456/insights*' => Http::response([
+            'data' => [[
+                'date_start' => '2026-10-01', 'campaign_id' => '77', 'campaign_name' => 'Video', 'spend' => '10', 'impressions' => '1000', 'clicks' => '50', 'reach' => '500',
+                'inline_link_clicks' => '40',
+                'actions' => [
+                    ['action_type' => 'landing_page_view', 'value' => '30'],
+                    ['action_type' => 'video_view', 'value' => '400'],
+                ],
+                'video_p25_watched_actions' => [['action_type' => 'video_view', 'value' => '200']],
+                'video_p100_watched_actions' => [['action_type' => 'video_view', 'value' => '20']],
+                'video_thruplay_watched_actions' => [['action_type' => 'video_view', 'value' => '90']],
+            ], [
+                'date_start' => '2026-10-02', 'campaign_name' => 'Sin datos', 'spend' => '1', 'impressions' => '1', 'clicks' => '0', 'reach' => '1',
+            ]],
+        ]),
+    ]);
+
+    $rows = (new FacebookAdsService)->getCampaignInsights('2026-10-01', '2026-10-02');
+
+    expect($rows[0])->toMatchArray([
+        'campana_id' => '77', 'clics_enlace' => 40, 'visitas_pagina' => 30.0, 'video_3s' => 400.0,
+        'video_p25' => 200.0, 'video_p50' => 0.0, 'video_p100' => 20.0, 'thruplay' => 90.0,
+    ])->and($rows[1])->toMatchArray(['clics_enlace' => 0, 'video_3s' => 0.0, 'thruplay' => 0.0]);
+});
+
+it('maps campaign status, objective and budget by id from /campaigns', function () {
+    Http::fake([
+        'https://graph.facebook.com/*/act_123456/campaigns*' => Http::response([
+            'data' => [
+                ['id' => '77', 'name' => 'Video', 'effective_status' => 'ACTIVE', 'objective' => 'OUTCOME_ENGAGEMENT', 'daily_budget' => '5000000'],
+                ['id' => '78', 'name' => 'Otra', 'effective_status' => 'PAUSED', 'lifetime_budget' => '90000000'],
+            ],
+        ]),
+    ]);
+
+    $info = (new FacebookAdsService)->getCampaignsInfo();
+
+    expect($info['77'])->toMatchArray(['nombre' => 'Video', 'estado' => 'ACTIVE', 'presupuesto_diario' => 5000000.0, 'presupuesto_total' => null])
+        ->and($info['78'])->toMatchArray(['estado' => 'PAUSED', 'presupuesto_total' => 90000000.0]);
+});
+
+it('does not fail the whole source when /campaigns fails', function () {
+    Http::fake([
+        'https://graph.facebook.com/*/act_123456/insights*' => Http::response(['data' => [], 'paging' => []]),
+        'https://graph.facebook.com/*/act_123456/campaigns?fields=name*' => Http::response(['error' => ['message' => 'sin permiso', 'code' => 200]], 403),
+        'https://graph.facebook.com/*/act_123456/campaigns*' => Http::response(['data' => []]),
+        'https://graph.facebook.com/*/999888777?*' => Http::response(['followers_count' => 1, 'access_token' => 'fake-page-token']),
+        'https://graph.facebook.com/*/999888777/insights*' => Http::response(['data' => [['name' => 'x', 'values' => []]]]),
+    ]);
+
+    $result = (new FacebookAdsService)->extract('2026-10-01', '2026-10-05');
+
+    expect($result['status'])->toBe('ok')
+        ->and($result['data']['campanas_info'])->toBe([]);
 });
 
 it('reports invalid config without making any request', function () {

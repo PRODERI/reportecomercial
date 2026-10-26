@@ -16,9 +16,9 @@ function campanasSnapshot(string $source = 'facebook_ads'): void
         'error_message' => null,
         'payload' => [
             'por_campana' => [
-                ['fecha' => '2026-08-01', 'campana' => 'Campaña A', 'gasto' => 600, 'impresiones' => 30000, 'clics' => 300, 'alcance' => 4000, 'conversiones' => 3],
-                ['fecha' => '2026-08-02', 'campana' => 'Campaña A', 'gasto' => 200, 'impresiones' => 10000, 'clics' => 100, 'alcance' => 2000, 'conversiones' => 1],
-                ['fecha' => '2026-08-02', 'campana' => 'Campaña B', 'gasto' => 400, 'impresiones' => 10000, 'clics' => 100, 'alcance' => 1000, 'conversiones' => 2],
+                ['fecha' => '2026-08-01', 'campana' => 'Campaña A', 'gasto' => 600, 'impresiones' => 30000, 'clics' => 300, 'alcance' => 4000, 'conversiones' => 3, 'mensajes' => 3],
+                ['fecha' => '2026-08-02', 'campana' => 'Campaña A', 'gasto' => 200, 'impresiones' => 10000, 'clics' => 100, 'alcance' => 2000, 'conversiones' => 1, 'mensajes' => 1],
+                ['fecha' => '2026-08-02', 'campana' => 'Campaña B', 'gasto' => 400, 'impresiones' => 10000, 'clics' => 100, 'alcance' => 1000, 'conversiones' => 2, 'mensajes' => 2],
             ],
         ],
     ]);
@@ -37,7 +37,11 @@ it('groups the ranking by campaign and sorts by inversión desc by default', fun
     expect($ranking[0]['inversion'])->toBe(800.0);
     expect($ranking[0]['ctr'])->toBe(1.0); // 400 / 40000 * 100
     expect($ranking[0]['frecuencia'])->toBe(6.67); // 40000 / 6000
-    expect($ranking[1]['costo_por_resultado'])->toBe(200.0); // 400 / 2
+    expect($ranking[0]['resultados'])->toBe(4.0);
+    expect($ranking[0]['costo_por_resultado'])->toBe(200.0); // 800 / 4
+    expect($ranking[0]['mensajes'])->toBe(4.0);
+    expect($ranking[0]['costo_por_mensaje'])->toBe(200.0); // 800 / 4
+    expect($ranking[1]['costo_por_mensaje'])->toBe(200.0); // 400 / 2
 });
 
 it('reverses the order when clicking the same column and switches columns', function () {
@@ -83,4 +87,91 @@ it('serves Proderi from its own source', function () {
 
 it('rejects an unknown source', function () {
     Livewire::test(Campanas::class, ['source' => 'ga4'])->assertStatus(404);
+});
+
+
+function fatigaSnapshot(): void
+{
+    $filas = [];
+    // 7 días previos sanos (CTR 2%, CPM 10) y 7 recientes con fatiga (CTR 1%, CPM 20).
+    foreach (range(1, 7) as $d) {
+        $filas[] = ['fecha' => sprintf('2026-10-%02d', $d), 'campana' => 'Video', 'gasto' => 100, 'impresiones' => 10000, 'clics' => 200, 'alcance' => 8000, 'conversiones' => 10, 'mensajes' => 5];
+    }
+    foreach (range(8, 14) as $d) {
+        $filas[] = ['fecha' => sprintf('2026-10-%02d', $d), 'campana' => 'Video', 'gasto' => 200, 'impresiones' => 10000, 'clics' => 100, 'alcance' => 8000, 'conversiones' => 10, 'mensajes' => 5];
+    }
+
+    DataSnapshot::create([
+        'source' => 'facebook_ads',
+        'extracted_at' => now(),
+        'status' => 'ok',
+        'error_message' => null,
+        'payload' => [
+            'por_campana' => $filas,
+            'campanas_info' => ['1' => ['nombre' => 'Video', 'estado' => 'ACTIVE', 'objetivo' => 'OUTCOME_ENGAGEMENT', 'presupuesto_diario' => 5000000.0, 'presupuesto_total' => null]],
+        ],
+    ]);
+}
+
+it('flags fatigue when CTR drops and CPM / cost per message rise week over week', function () {
+    fatigaSnapshot();
+
+    $fatiga = Livewire::test(Campanas::class)->instance()->fatiga();
+
+    expect($fatiga['ctr'])->toBe(-50.0)
+        ->and($fatiga['cpm'])->toBe(100.0)
+        ->and($fatiga['costo_mensaje'])->toBe(100.0)
+        ->and($fatiga['nivel'])->toBe('alerta')
+        ->and($fatiga['motivos'])->toHaveCount(3);
+});
+
+it('returns no fatigue signal when there are not two weeks of data', function () {
+    campanasSnapshot();
+
+    expect(Livewire::test(Campanas::class)->instance()->fatiga())->toBeNull();
+});
+
+it('computes investment vs message share, with status and budget in pesos', function () {
+    fatigaSnapshot();
+
+    $component = Livewire::test(Campanas::class);
+    $fila = $component->instance()->eficiencia()->first();
+
+    expect($fila['pct_inversion'])->toBe(100.0)
+        ->and($fila['indice'])->toBe(1.0)
+        ->and($fila['estado'])->toBe('ACTIVE')
+        ->and($fila['presupuesto_diario'])->toBe(50000.0);
+
+    $component->call('verCampana', 'Video');
+    expect($component->instance()->infoSeleccion()['objetivo'])->toBe('OUTCOME_ENGAGEMENT');
+});
+
+it('has no efficiency index when no campaign generated messages', function () {
+    DataSnapshot::create([
+        'source' => 'facebook_ads', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null,
+        'payload' => ['por_campana' => [
+            ['fecha' => '2026-08-01', 'campana' => 'Solo video', 'gasto' => 100, 'impresiones' => 1000, 'clics' => 10, 'alcance' => 800, 'conversiones' => 50, 'mensajes' => 0],
+        ]],
+    ]);
+
+    expect(Livewire::test(Campanas::class)->instance()->eficiencia()->first()['indice'])->toBeNull();
+});
+
+it('computes link quality and video retention KPIs from totals', function () {
+    DataSnapshot::create([
+        'source' => 'facebook_ads', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null,
+        'payload' => ['por_campana' => [
+            ['fecha' => '2026-08-01', 'campana' => 'V', 'gasto' => 400, 'impresiones' => 10000, 'clics' => 200, 'alcance' => 8000, 'conversiones' => 0, 'mensajes' => 0,
+                'clics_enlace' => 100, 'visitas_pagina' => 70, 'video_3s' => 1000, 'video_p25' => 500, 'video_p50' => 250, 'video_p75' => 100, 'video_p100' => 50, 'thruplay' => 200],
+        ]],
+    ]);
+
+    $s = Livewire::test(Campanas::class)->instance()->seleccion();
+
+    expect($s['ctr_enlace'])->toBe(1.0)
+        ->and($s['tasa_visita'])->toBe(70.0)
+        ->and($s['costo_por_visita'])->toBe(6.0)
+        ->and($s['ret_25'])->toBe(50.0)
+        ->and($s['ret_100'])->toBe(5.0)
+        ->and($s['costo_por_thruplay'])->toBe(2.0);
 });

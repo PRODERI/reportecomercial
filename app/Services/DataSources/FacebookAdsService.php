@@ -27,13 +27,29 @@ use Throwable;
  */
 class FacebookAdsService implements DataSourceInterface
 {
+    /** `action_type` de Meta para "conversación de mensajes iniciada" (click-to-WhatsApp/Messenger). */
+    private const ACTION_MENSAJES = 'onsite_conversion.messaging_conversation_started_7d';
+
+    /** `action_type` de Meta para visitas a la página de destino (requiere pixel/SDK en el destino). */
+    private const ACTION_VISITA_PAGINA = 'landing_page_view';
+
+    /** `action_type` de Meta para reproducciones de video de 3 segundos. */
+    private const ACTION_VIDEO_3S = 'video_view';
+
     /**
      * Campos de campaña solicitados a `/insights` (Marketing API).
      * `reach` (personas distintas alcanzadas) alimenta el KPI "Alcance" de
      * Facebook/Resumen — se suma día a día, por lo que en rangos largos
      * puede contar personas repetidas entre días (aclarado en la UI).
+     * `inline_link_clicks` y los `video_*` alimentan Facebook/Campañas
+     * (calidad del tráfico y retención de video).
      */
-    private const FIELDS = ['campaign_name', 'spend', 'impressions', 'clicks', 'reach', 'actions'];
+    private const FIELDS = [
+        'campaign_id', 'campaign_name', 'spend', 'impressions', 'clicks', 'reach', 'actions',
+        'inline_link_clicks',
+        'video_p25_watched_actions', 'video_p50_watched_actions', 'video_p75_watched_actions',
+        'video_p100_watched_actions', 'video_thruplay_watched_actions',
+    ];
 
     /**
      * Métricas orgánicas diarias solicitadas a `/{page_id}/insights`.
@@ -95,6 +111,7 @@ class FacebookAdsService implements DataSourceInterface
             $rows = $this->getCampaignInsights($startDate, $endDate);
             $paginaOrganica = $this->getPageOrganicMetrics($startDate, $endDate);
             $campanasActivas = $this->getActiveCampaignsCount();
+            $campanasInfo = $this->getCampaignsInfoSafe();
 
             return array_merge($base, [
                 'status' => 'ok',
@@ -105,6 +122,8 @@ class FacebookAdsService implements DataSourceInterface
                     // Estado actual de la cuenta (no depende del rango): cuántas
                     // campañas siguen corriendo hoy, para Facebook/Detalle.
                     'campanas_activas' => $campanasActivas,
+                    // Estado/objetivo/presupuesto por campaña (id => datos); vacío si esa llamada falló.
+                    'campanas_info' => $campanasInfo,
                 ],
             ]);
         } catch (Throwable $e) {
@@ -161,6 +180,20 @@ class FacebookAdsService implements DataSourceInterface
                     'clics' => (int) ($row['clicks'] ?? 0),
                     'alcance' => (int) ($row['reach'] ?? 0),
                     'conversiones' => collect($row['actions'] ?? [])->sum(fn (array $a) => (float) ($a['value'] ?? 0)),
+                    // Solo conversaciones de mensajes iniciadas (WhatsApp/Messenger): `conversiones`
+                    // suma TODAS las acciones (reproducciones, reacciones...) y no sirve para costear.
+                    'mensajes' => $this->actionValue($row['actions'] ?? [], self::ACTION_MENSAJES),
+                    'campana_id' => $row['campaign_id'] ?? '',
+                    // Calidad del tráfico (campañas con enlace).
+                    'clics_enlace' => (int) ($row['inline_link_clicks'] ?? 0),
+                    'visitas_pagina' => $this->actionValue($row['actions'] ?? [], self::ACTION_VISITA_PAGINA),
+                    // Video: reproducciones de 3s (acción `video_view`) y quienes llegaron a cada hito.
+                    'video_3s' => $this->actionValue($row['actions'] ?? [], self::ACTION_VIDEO_3S),
+                    'video_p25' => $this->videoValue($row['video_p25_watched_actions'] ?? []),
+                    'video_p50' => $this->videoValue($row['video_p50_watched_actions'] ?? []),
+                    'video_p75' => $this->videoValue($row['video_p75_watched_actions'] ?? []),
+                    'video_p100' => $this->videoValue($row['video_p100_watched_actions'] ?? []),
+                    'thruplay' => $this->videoValue($row['video_thruplay_watched_actions'] ?? []),
                 ];
             }
 
@@ -169,6 +202,87 @@ class FacebookAdsService implements DataSourceInterface
         } while ($url !== null);
 
         return $rows;
+    }
+
+    /**
+     * Metadatos de campañas es información complementaria: si esa llamada falla (permiso,
+     * cuota) no debe tumbar toda la fuente, así que se registra y se devuelve vacío.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function getCampaignsInfoSafe(): array
+    {
+        try {
+            return $this->getCampaignsInfo();
+        } catch (Throwable $e) {
+            Log::channel('sources')->warning('FacebookAdsService::getCampaignsInfo falló', ['message' => SecretMasker::mask($e->getMessage())]);
+
+            return [];
+        }
+    }
+
+    /**
+     * Valor de un `action_type` dentro de la lista `actions` de una fila de insights (0 si no viene).
+     *
+     * @param  array<int, array<string, mixed>>  $actions
+     */
+    private function actionValue(array $actions, string $actionType): float
+    {
+        return (float) (collect($actions)->firstWhere('action_type', $actionType)['value'] ?? 0);
+    }
+
+    /**
+     * Los campos `video_*_watched_actions` vienen como lista de `{action_type, value}`
+     * (un solo elemento, `video_view`); se devuelve su valor sumado.
+     *
+     * @param  array<int, array<string, mixed>>  $items
+     */
+    private function videoValue(array $items): float
+    {
+        return (float) collect($items)->sum(fn (array $a) => (float) ($a['value'] ?? 0));
+    }
+
+    /**
+     * Estado, objetivo y presupuesto de cada campaña (endpoint `/campaigns`, todas las
+     * campañas, no solo las activas). Es estado ACTUAL de la cuenta, no depende del rango.
+     * Los presupuestos llegan en la unidad mínima de la moneda de la cuenta (Meta); se
+     * guardan tal cual vienen y la vista los convierte.
+     *
+     * @return array<string, array<string, mixed>> Indexado por id de campaña.
+     */
+    public function getCampaignsInfo(): array
+    {
+        $adAccountId = SourceCredentials::get($this->sourceName().'.ad_account_id');
+        $version = config('services.facebook_ads.api_version');
+        $token = SourceCredentials::get($this->sourceName().'.system_user_token');
+
+        $info = [];
+        $url = "https://graph.facebook.com/{$version}/{$adAccountId}/campaigns";
+        $params = [
+            'fields' => 'name,effective_status,objective,daily_budget,lifetime_budget,start_time,stop_time',
+            'limit' => 200,
+        ];
+
+        do {
+            $response = $this->getPage($token, $url, $params);
+
+            foreach ($response->json('data', []) as $c) {
+                $info[(string) ($c['id'] ?? '')] = [
+                    'nombre' => $c['name'] ?? '',
+                    'estado' => $c['effective_status'] ?? null,
+                    'objetivo' => $c['objective'] ?? null,
+                    'presupuesto_diario' => isset($c['daily_budget']) ? (float) $c['daily_budget'] : null,
+                    'presupuesto_total' => isset($c['lifetime_budget']) ? (float) $c['lifetime_budget'] : null,
+                    'inicio' => $c['start_time'] ?? null,
+                    'fin' => $c['stop_time'] ?? null,
+                ];
+            }
+
+            $url = $response->json('paging.next');
+            $params = [];
+        } while ($url !== null);
+
+        return $info;
     }
 
     /**
