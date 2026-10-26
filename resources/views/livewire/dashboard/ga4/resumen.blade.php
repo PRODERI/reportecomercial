@@ -29,6 +29,30 @@
         ['Tasa de Conversión', $num($r['conversionRate'] ?? 0, 1).'%', 'conversionRate', ''],
     ];
 
+    // Qué significa cada canal del "grupo de canales predeterminado" de GA4 (así los clasifica Google).
+    $glosarioCanales = [
+        'Direct' => 'Entraron escribiendo la dirección, desde un favorito o desde un enlace sin información de origen (WhatsApp, correo, PDF, apps). Un porcentaje muy alto suele indicar enlaces sin UTM.',
+        'Organic Search' => 'Llegaron desde un buscador (Google, Bing...) haciendo clic en un resultado no pagado.',
+        'Organic Social' => 'Llegaron desde redes sociales sin pauta: publicaciones, perfiles o enlaces compartidos en Facebook, Instagram, LinkedIn, etc.',
+        'Paid Social' => 'Llegaron desde anuncios pagados en redes sociales (por ejemplo, Meta Ads) con el enlace correctamente etiquetado.',
+        'Paid Search' => 'Llegaron desde anuncios pagados en buscadores (Google Ads).',
+        'Display' => 'Llegaron desde anuncios gráficos (banners) en otros sitios.',
+        'Cross-network' => 'Llegaron desde campañas que combinan varias redes (por ejemplo, Performance Max).',
+        'Unassigned' => 'GA4 no pudo clasificar la visita: su fuente y medio no encajan en ninguna regla (por ejemplo, un utm_medium mal escrito). Se corrige estandarizando los UTM.',
+        'Referral' => 'Llegaron desde un enlace en otro sitio web que no es buscador ni red social.',
+        'Email' => 'Llegaron desde un correo: enlaces con utm_medium=email o desde servicios de correo.',
+        'SMS' => 'Llegaron desde mensajes de texto con el enlace etiquetado como sms.',
+        'Affiliates' => 'Llegaron desde enlaces de afiliados.',
+        'AI Assistant' => 'Llegaron desde asistentes de inteligencia artificial (ChatGPT, Gemini, Perplexity, Copilot...) al hacer clic en un enlace de sus respuestas.',
+        'Organic Video' => 'Llegaron desde plataformas de video sin pauta, como YouTube.',
+        'Paid Video' => 'Llegaron desde anuncios de video pagados.',
+        'Organic Shopping' => 'Llegaron desde resultados de compras no pagados.',
+        'Paid Shopping' => 'Llegaron desde anuncios de compras pagados.',
+        'Mobile Push Notifications' => 'Llegaron desde notificaciones push de una app.',
+        'Audio' => 'Llegaron desde anuncios o enlaces de plataformas de audio.',
+    ];
+    $sinEventosClave = $this->porCanalAgrupado->isNotEmpty() && $this->porCanalAgrupado->sum('keyEvents') == 0;
+
     $tabs = ['general' => 'General', 'canales' => 'Canales', 'fuentes' => 'Fuentes y campañas', 'eventos' => 'Eventos clave', 'audiencia' => 'Audiencia'];
 @endphp
 
@@ -130,6 +154,12 @@
 
         {{-- ============ CANALES ============ --}}
         <div x-show="tab === 'canales'" x-cloak class="flex flex-col gap-3">
+            @if ($sinEventosClave)
+                <flux:callout icon="exclamation-triangle" color="amber" heading="Ningún canal registra eventos clave">
+                    Los eventos clave y la conversión salen en 0 en todos los canales. Lo más probable es que en GA4 no haya eventos marcados como clave (Administrar → Eventos → activar "Marcar como evento clave" en los que importan, como el envío de un formulario).
+                </flux:callout>
+            @endif
+
             <div class="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-700">
                 <table class="w-full text-sm">
                     <thead class="bg-neutral-50 text-left text-xs text-zinc-500 dark:bg-neutral-800">
@@ -148,7 +178,12 @@
                     <tbody>
                         @forelse ($this->porCanalAgrupado as $canal)
                             <tr class="border-t border-neutral-100 dark:border-neutral-800" wire:key="canal-{{ $loop->index }}">
-                                <td class="px-4 py-2 font-medium">{{ $canal['canal'] }}</td>
+                                <td class="px-4 py-2" title="{{ $glosarioCanales[$canal['canal']] ?? '' }}">
+                                    <div class="font-medium">{{ $canal['canal'] }}</div>
+                                    @if (isset($glosarioCanales[$canal['canal']]))
+                                        <div class="max-w-md text-xs font-normal text-zinc-500">{{ $glosarioCanales[$canal['canal']] }}</div>
+                                    @endif
+                                </td>
                                 <td class="px-4 py-2 text-right">{{ $num($canal['sessions']) }}</td>
                                 <td class="px-4 py-2 text-right">{{ $num($canal['participacion'], 1) }}%</td>
                                 @if ($this->hayCalidadCanal)
@@ -170,6 +205,16 @@
                     Engagement y tiempo por sesión aparecerán tras el próximo refresh de datos.
                 @endunless
             </flux:text>
+            <details class="text-xs text-zinc-500">
+                <summary class="cursor-pointer">¿Qué significa cada columna?</summary>
+                <div class="mt-2 flex flex-col gap-1">
+                    <p><strong>Sesiones:</strong> visitas al sitio que llegaron por ese canal. <strong>% del tráfico:</strong> qué parte de todas las visitas representa.</p>
+                    <p><strong>Engagement:</strong> % de sesiones en las que la persona interactuó de verdad (se quedó más de 10 segundos, vio 2 o más páginas o hizo una acción clave). Lo contrario es rebote.</p>
+                    <p><strong>Tiempo por sesión:</strong> minutos y segundos que la persona estuvo activa en el sitio, en promedio.</p>
+                    <p><strong>Eventos clave y tasa de conversión:</strong> acciones importantes marcadas en GA4 (formulario enviado, clic en WhatsApp, etc.) y qué % de las sesiones las hizo.</p>
+                    <p><strong>Cómo se asigna el canal:</strong> GA4 lo decide automáticamente por la fuente y el medio de cada visita (el origen del enlace y los parámetros UTM). No lo elegimos nosotros.</p>
+                </div>
+            </details>
         </div>
 
         {{-- ============ FUENTES Y CAMPAÑAS ============ --}}

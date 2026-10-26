@@ -88,6 +88,18 @@ it('groups channels with quality metrics and tolerates snapshots without them', 
     expect(Livewire::test(Resumen::class)->instance()->hayCalidadCanal())->toBeFalse();
 });
 
+it('explains each channel in the channels tab and warns when no channel has key events', function () {
+    ga4Snapshot(['por_canal' => [
+        ['date' => '20261001', 'sessionDefaultChannelGroup' => 'Direct', 'sessions' => 100, 'engagedSessions' => 50, 'keyEvents' => 0, 'userEngagementDuration' => 4000],
+        ['date' => '20261001', 'sessionDefaultChannelGroup' => 'AI Assistant', 'sessions' => 10, 'engagedSessions' => 5, 'keyEvents' => 0, 'userEngagementDuration' => 400],
+    ]]);
+
+    Livewire::test(Resumen::class)
+        ->assertSee('Ningún canal registra eventos clave')
+        ->assertSee('enlace sin información de origen')
+        ->assertSee('asistentes de inteligencia artificial');
+});
+
 it('separates campaigns with UTM from sessions without one and flags paid traffic without a campaign', function () {
     ga4Snapshot(['por_fuente' => [
         ['date' => '20261001', 'sessionSourceMedium' => 'facebook / cpc', 'sessionCampaignName' => 'Congreso', 'sessions' => 60, 'engagedSessions' => 30, 'keyEvents' => 6],
