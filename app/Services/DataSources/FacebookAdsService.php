@@ -5,6 +5,7 @@ namespace App\Services\DataSources;
 use App\Contracts\DataSourceInterface;
 use App\Support\SecretMasker;
 use App\Support\SourceCredentials;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -149,10 +150,7 @@ class FacebookAdsService implements DataSourceInterface
         ];
 
         do {
-            $response = Http::withToken($token)
-                ->retry(3, 200)
-                ->get($url, $params)
-                ->throw();
+            $response = $this->getPage($token, $url, $params);
 
             foreach ($response->json('data', []) as $row) {
                 $rows[] = [
@@ -171,6 +169,23 @@ class FacebookAdsService implements DataSourceInterface
         } while ($url !== null);
 
         return $rows;
+    }
+
+    /**
+     * GET de una página del Graph API. Con `$params` vacío (páginas 2+, cuyo
+     * `paging.next` ya trae cursor, campos y rango en la propia URL) se llama
+     * `get($url)` a secas: pasar `[]` como segundo argumento hace que Laravel
+     * envíe `query => []` y Guzzle reemplace TODA la query de la URL, con lo
+     * que Facebook respondía una consulta por defecto de una sola fila y sin
+     * página siguiente (truncaba el histórico a 100 filas + 1 fila espuria).
+     *
+     * @param  array<string, mixed>  $params
+     */
+    private function getPage(string $token, string $url, array $params): Response
+    {
+        $request = Http::withToken($token)->retry(3, 200);
+
+        return ($params === [] ? $request->get($url) : $request->get($url, $params))->throw();
     }
 
     /**
@@ -194,10 +209,7 @@ class FacebookAdsService implements DataSourceInterface
         ];
 
         do {
-            $response = Http::withToken($token)
-                ->retry(3, 200)
-                ->get($url, $params)
-                ->throw();
+            $response = $this->getPage($token, $url, $params);
 
             $count += count($response->json('data', []));
             $url = $response->json('paging.next');

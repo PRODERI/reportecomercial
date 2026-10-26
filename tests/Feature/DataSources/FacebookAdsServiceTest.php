@@ -140,6 +140,28 @@ it('splits page insights requests into windows of at most 90 days (Meta limits s
     );
 });
 
+it('keeps the cursor and query of paging.next when fetching campaign insights page 2+', function () {
+    $next = 'https://graph.facebook.com/v21.0/act_123456/insights?level=campaign&time_increment=1&after=CURSOR2&limit=100';
+
+    Http::fake([
+        'https://graph.facebook.com/*/act_123456/insights?after=*' => Http::response([]),
+        $next => Http::response([
+            'data' => [['date_start' => '2026-05-01', 'campaign_name' => 'Campaña Pág 2', 'spend' => '20', 'impressions' => '10', 'clicks' => '1', 'reach' => '5']],
+        ]),
+        'https://graph.facebook.com/*/act_123456/insights*' => Http::response([
+            'data' => [['date_start' => '2026-01-01', 'campaign_name' => 'Campaña Pág 1', 'spend' => '10', 'impressions' => '10', 'clicks' => '1', 'reach' => '5']],
+            'paging' => ['next' => $next],
+        ]),
+    ]);
+
+    $rows = (new FacebookAdsService)->getCampaignInsights('2026-01-01', '2026-10-26');
+
+    expect(collect($rows)->pluck('campana')->all())->toBe(['Campaña Pág 1', 'Campaña Pág 2']);
+
+    Http::assertSent(fn ($request) => str_contains($request->url(), 'after=CURSOR2')
+        && str_contains($request->url(), 'time_increment=1'));
+});
+
 it('reports invalid config without making any request', function () {
     config(['services.facebook_ads.page_id' => null]);
 
