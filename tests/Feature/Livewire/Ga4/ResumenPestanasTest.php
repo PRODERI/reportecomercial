@@ -202,3 +202,36 @@ it('shows a notice instead of page quality when the snapshot predates those metr
 
     expect($c->instance()->hayCalidad())->toBeFalse();
 });
+
+
+it('groups users by country with share, ignores unlocatable countries on the map and follows the chosen metric', function () {
+    DataSnapshot::create([
+        'source' => 'ga4', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null,
+        'payload' => ['por_pais' => [
+            ['date' => '20261001', 'country' => 'Colombia', 'countryId' => 'CO', 'activeUsers' => 700, 'sessions' => 800, 'engagedSessions' => 400, 'keyEvents' => 5],
+            ['date' => '20261002', 'country' => 'Colombia', 'countryId' => 'CO', 'activeUsers' => 100, 'sessions' => 100, 'engagedSessions' => 50, 'keyEvents' => 0],
+            ['date' => '20261001', 'country' => 'United States', 'countryId' => 'US', 'activeUsers' => 150, 'sessions' => 150, 'engagedSessions' => 30, 'keyEvents' => 0],
+            ['date' => '20261001', 'country' => '(not set)', 'countryId' => '(not set)', 'activeUsers' => 50, 'sessions' => 50, 'engagedSessions' => 0, 'keyEvents' => 0],
+        ]],
+    ]);
+
+    $c = Livewire::test(TopPaginas::class);
+    $paises = $c->instance()->paises();
+
+    expect($paises->first())->toMatchArray(['id' => 'CO', 'pais' => 'Colombia', 'activeUsers' => 800.0, 'participacion' => 80.0, 'engagementRate' => 50.0])
+        ->and($c->instance()->paisPrincipal())->toBe(['pais' => 'Colombia', 'pct' => 80.0])
+        // "(not set)" cuenta en el total (los % suman 100) pero no se puede pintar en el mapa.
+        ->and(collect($c->instance()->datosMapa())->pluck('id')->all())->toBe(['CO', 'US']);
+
+    $c->set('metricaMapa', 'eventos');
+    expect($c->instance()->datosMapa())->toBe([['id' => 'CO', 'pais' => 'Colombia', 'valor' => 5.0]]);
+});
+
+it('renders the location tab and a notice when the snapshot has no country data', function () {
+    DataSnapshot::create([
+        'source' => 'ga4', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null,
+        'payload' => ['por_pagina' => [['date' => '20261001', 'pagePath' => '/inicio', 'screenPageViews' => 500, 'totalUsers' => 200]]],
+    ]);
+
+    Livewire::test(TopPaginas::class)->assertOk()->assertSee('Ubicación')->assertSee('Sin datos de ubicación');
+});

@@ -66,6 +66,7 @@ it('adds source/campaign, key events, device and user type reports, keeping only
             return respuestaGa4($request, match (true) {
                 in_array('eventName', $dims) => [['20260801', 'form_submit', 4], ['20260801', 'page_view', 0]],
                 in_array('sessionCampaignName', $dims) => [['20260801', 'facebook / cpc', 'Congreso', 10]],
+                in_array('countryId', $dims) => [['20260801', 'Colombia', 'CO', 10]],
                 in_array('deviceCategory', $dims) => [['20260801', 'mobile', 10]],
                 in_array('newVsReturning', $dims) => [['20260801', 'new', 10]],
                 default => [['20260801', 10]],
@@ -78,6 +79,7 @@ it('adds source/campaign, key events, device and user type reports, keeping only
     expect($data['por_fuente'][0])->toMatchArray(['sessionSourceMedium' => 'facebook / cpc', 'sessionCampaignName' => 'Congreso', 'sessions' => 10.0])
         ->and($data['por_evento_clave'])->toHaveCount(1)
         ->and($data['por_evento_clave'][0])->toMatchArray(['eventName' => 'form_submit', 'keyEvents' => 4.0])
+        ->and($data['por_pais'][0])->toMatchArray(['country' => 'Colombia', 'countryId' => 'CO'])
         ->and($data['por_dispositivo'][0]['deviceCategory'])->toBe('mobile')
         ->and($data['por_tipo_usuario'][0]['newVsReturning'])->toBe('new');
 });

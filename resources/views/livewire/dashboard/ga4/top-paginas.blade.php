@@ -43,6 +43,9 @@
             <button type="button" x-on:click="vista = 'calidad'"
                 x-bind:class="vista === 'calidad' ? 'border-b-2 border-red-600 font-semibold text-zinc-900 dark:text-white' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-white'"
                 class="px-4 py-2 text-sm">Calidad por página</button>
+            <button type="button" x-on:click="vista = 'ubicacion'; $nextTick(() => $dispatch('ga4-ubicacion-shown'))"
+                x-bind:class="vista === 'ubicacion' ? 'border-b-2 border-red-600 font-semibold text-zinc-900 dark:text-white' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-white'"
+                class="px-4 py-2 text-sm">Ubicación</button>
         </div>
 
         <div x-show="vista === 'vistas'" class="flex flex-col gap-6">
@@ -151,6 +154,72 @@
                 Qué páginas atraen y retienen, no solo cuáles reciben más visitas. Tiempo por usuario: cuánto permanece activa cada persona en la página; si una página muy visitada tiene un tiempo muy bajo, la gente llega pero se va. Eventos clave: acciones importantes registradas en esa página. Entradas: cuántas visitas empezaron en ella, es decir, qué páginas funcionan como puerta de entrada al sitio. Solo se listan páginas con 20 vistas o más.
             </flux:text>
         </div>
+
+        {{-- Ubicación --}}
+        <div x-show="vista === 'ubicacion'" x-cloak class="flex flex-col gap-3">
+            @if ($this->paises->isEmpty())
+                <flux:callout icon="information-circle" color="zinc">
+                    Sin datos de ubicación en el rango seleccionado. Si es un snapshot anterior a esta función, pulsa "Actualizar datos" en el menú lateral.
+                    @if (isset($this->snapshot->payload['avisos']['por_pais']))
+                        <br><span class="text-sm">Google respondió: <em>{{ $this->snapshot->payload['avisos']['por_pais'] }}</em></span>
+                    @endif
+                </flux:callout>
+            @else
+                <div class="flex flex-wrap items-end justify-between gap-3">
+                    @if ($this->paisPrincipal)
+                        <flux:text class="text-sm text-zinc-500">
+                            <span class="font-medium text-zinc-900 dark:text-white">{{ $this->paisPrincipal['pais'] }}</span>
+                            concentra el {{ number_format($this->paisPrincipal['pct'], 1, ',', '.') }}% de los usuarios.
+                        </flux:text>
+                    @endif
+                    <flux:field class="w-56">
+                        <flux:label>Colorear el mapa por</flux:label>
+                        <flux:select wire:model.live="metricaMapa">
+                            <option value="usuarios">Usuarios</option>
+                            <option value="sesiones">Sesiones</option>
+                            <option value="eventos">Eventos clave</option>
+                        </flux:select>
+                    </flux:field>
+                </div>
+
+                <div class="grid gap-4 lg:grid-cols-3">
+                    <div class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-700 lg:col-span-2">
+                        <div wire:ignore class="h-96">
+                            <canvas id="ga4-mapa"></canvas>
+                        </div>
+                        <flux:text class="mt-2 text-xs text-zinc-500">
+                            Cuanto más oscuro el rojo, más usuarios (o sesiones, o eventos clave) vienen de ese país; los países sin datos quedan en gris. Pasa el cursor sobre un país para ver su cifra.
+                        </flux:text>
+                    </div>
+
+                    <div class="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-700">
+                        <table class="w-full text-sm">
+                            <thead class="bg-neutral-50 text-left text-xs text-zinc-500 dark:bg-neutral-800">
+                                <tr>
+                                    <th class="px-3 py-2">País</th>
+                                    <th class="px-3 py-2 text-right">Usuarios</th>
+                                    <th class="px-3 py-2 text-right">%</th>
+                                    <th class="px-3 py-2 text-right">Eventos clave</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($this->paises->take(15) as $pais)
+                                    <tr class="border-t border-neutral-100 dark:border-neutral-800" wire:key="pais-{{ $loop->index }}-{{ $pais['id'] }}">
+                                        <td class="px-3 py-2 font-medium">{{ $pais['pais'] }}</td>
+                                        <td class="px-3 py-2 text-right">{{ number_format($pais['activeUsers'], 0, ',', '.') }}</td>
+                                        <td class="px-3 py-2 text-right">{{ number_format($pais['participacion'], 1, ',', '.') }}%</td>
+                                        <td class="px-3 py-2 text-right">{{ number_format($pais['keyEvents'], 0, ',', '.') }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            @endif
+            <flux:text class="text-xs text-zinc-500">
+                Desde qué países llegan los visitantes. Los usuarios son la suma de los usuarios activos de cada día del rango, así que una persona que vuelve otro día cuenta otra vez. Sirve para ver si el tráfico viene de donde está tu público (por ejemplo, Colombia) o si hay mucho de otros países, que suele ser tráfico automático o curiosidad sin intención de compra.
+            </flux:text>
+        </div>
     @endif
 </div>
 
@@ -192,6 +261,25 @@
             },
         });
     };
+
+    // Mapa de "Ubicación": se crea bajo demanda (librería aparte) y solo cuando su pestaña es visible,
+    // porque un canvas oculto mide 0 px y el mapa nacería sin tamaño.
+    let mapa = null;
+    let datosMapa = @js($this->datosMapa());
+    let etiquetaMapa = @js($this->etiquetaMapa());
+
+    const pintarMapa = async () => {
+        const canvas = document.getElementById('ga4-mapa');
+        if (! canvas || canvas.offsetParent === null) return;
+
+        const { crearMapaMundial } = await window.cargarMapaMundial();
+
+        if (mapa) mapa.destroy();
+        mapa = crearMapaMundial(canvas, datosMapa, etiquetaMapa);
+    };
+
+    $wire.on('ga4-mapa-update', ({ datos, etiqueta }) => { datosMapa = datos; etiquetaMapa = etiqueta; pintarMapa(); });
+    $wire.el.addEventListener('ga4-ubicacion-shown', pintarMapa);
 
     render(@js($this->topPaginasGrafico()));
     $wire.on('ga4-top-paginas-chart-update', ({ porPagina }) => render(porPagina));

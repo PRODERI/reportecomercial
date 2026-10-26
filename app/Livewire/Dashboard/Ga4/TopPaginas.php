@@ -40,6 +40,13 @@ class TopPaginas extends Component
     /** Páginas con menos vistas que esto no entran en "Calidad por página" (promedios sin significado). */
     private const MIN_VISTAS_CALIDAD = 20;
 
+    /** Opciones de la métrica del mapa => campo de paises(). */
+    private const METRICAS_MAPA = [
+        'usuarios' => 'activeUsers',
+        'sesiones' => 'sessions',
+        'eventos' => 'keyEvents',
+    ];
+
     /** Opciones de orden de "Calidad por página" => campo del agrupado. */
     private const ORDENES_CALIDAD = [
         'tiempo' => 'tiempoUsuario',
@@ -60,6 +67,9 @@ class TopPaginas extends Component
 
     public int $paginaTabla = 1;
 
+    /** Métrica que colorea el mapa de "Ubicación": usuarios | sesiones | eventos. */
+    public string $metricaMapa = 'usuarios';
+
     /** Orden de "Calidad por página": tiempo | eventos | entradas | vistas. */
     public string $ordenCalidad = 'tiempo';
 
@@ -67,6 +77,8 @@ class TopPaginas extends Component
     private ?array $porPaginaCompletoCache = null;
 
     private ?array $porEntradaCompletoCache = null;
+
+    private ?array $porPaisCompletoCache = null;
 
     public function mount(string $source = 'ga4'): void
     {
@@ -88,6 +100,15 @@ class TopPaginas extends Component
         }
 
         return $this->porPaginaCompletoCache = collect($this->snapshot?->payload['por_pagina'] ?? [])
+            ->map(fn (array $d) => array_merge($d, ['fecha' => $this->formatGa4Date($d['date'] ?? '')]))
+            ->values()
+            ->all();
+    }
+
+    /** @return array<int, array<string, mixed>> Usuarios por día y país, sin filtrar. */
+    private function porPaisCompleto(): array
+    {
+        return $this->porPaisCompletoCache ??= collect($this->snapshot?->payload['por_pais'] ?? [])
             ->map(fn (array $d) => array_merge($d, ['fecha' => $this->formatGa4Date($d['date'] ?? '')]))
             ->values()
             ->all();
@@ -166,6 +187,82 @@ class TopPaginas extends Component
     public function hayCalidad(): bool
     {
         return $this->porPaginaAgrupado()->sum('entrances') > 0 || $this->porPaginaAgrupado()->sum('tiempoUsuario') > 0;
+    }
+
+    /**
+     * Usuarios, sesiones y eventos clave por país dentro del rango, de más a menos usuarios. Los
+     * usuarios son la suma de los usuarios activos de cada día (igual que el KPI del Resumen):
+     * una misma persona que vuelve otro día se cuenta otra vez.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    #[Computed]
+    public function paises(): Collection
+    {
+        $filas = $this->filterByDate(collect($this->porPaisCompleto()), 'fecha');
+        $totalUsuarios = (float) $filas->sum('activeUsers');
+
+        return $filas->groupBy(fn (array $f) => (string) ($f['countryId'] ?? ''))
+            ->map(function (Collection $g, string $id) use ($totalUsuarios) {
+                $sesiones = (float) $g->sum('sessions');
+                $usuarios = (float) $g->sum('activeUsers');
+                $eventos = (float) $g->sum('keyEvents');
+
+                return [
+                    'id' => $id,
+                    'pais' => (string) ($g->first()['country'] ?? $id),
+                    'activeUsers' => $usuarios,
+                    'sessions' => $sesiones,
+                    'participacion' => $totalUsuarios > 0 ? round(($usuarios / $totalUsuarios) * 100, 1) : 0.0,
+                    'engagementRate' => $sesiones > 0 ? round(((float) $g->sum('engagedSessions') / $sesiones) * 100, 1) : 0.0,
+                    'keyEvents' => $eventos,
+                ];
+            })
+            // `countryId` vacío o "(not set)" no se puede ubicar en el mapa, pero sí cuenta en el total.
+            ->sortByDesc('activeUsers')
+            ->values();
+    }
+
+    /**
+     * Países para pintar el mapa según la métrica elegida (`$metricaMapa`): solo los que se
+     * pueden ubicar (código ISO válido de 2 letras).
+     *
+     * @return list<array{id: string, pais: string, valor: float}>
+     */
+    #[Computed]
+    public function datosMapa(): array
+    {
+        $campo = self::METRICAS_MAPA[$this->metricaMapa] ?? 'activeUsers';
+
+        return $this->paises()
+            ->filter(fn (array $p) => preg_match('/^[A-Z]{2}$/', $p['id']) === 1 && $p[$campo] > 0)
+            ->map(fn (array $p) => ['id' => $p['id'], 'pais' => $p['pais'], 'valor' => $p[$campo]])
+            ->values()
+            ->all();
+    }
+
+    /** @return array{pais: string, pct: float}|null País con más usuarios y su participación (para el titular). */
+    #[Computed]
+    public function paisPrincipal(): ?array
+    {
+        $p = $this->paises()->first();
+
+        return $p ? ['pais' => $p['pais'], 'pct' => $p['participacion']] : null;
+    }
+
+    /** Texto de la métrica del mapa, para la leyenda y el tooltip. */
+    public function etiquetaMapa(): string
+    {
+        return ['usuarios' => 'Usuarios', 'sesiones' => 'Sesiones', 'eventos' => 'Eventos clave'][$this->metricaMapa] ?? 'Usuarios';
+    }
+
+    public function updatedMetricaMapa(): void
+    {
+        if (! array_key_exists($this->metricaMapa, self::METRICAS_MAPA)) {
+            $this->metricaMapa = 'usuarios';
+        }
+
+        $this->pushChartData();
     }
 
     /**
@@ -267,6 +364,7 @@ class TopPaginas extends Component
     {
         $this->porPaginaCompletoCache = null;
         $this->porEntradaCompletoCache = null;
+        $this->porPaisCompletoCache = null;
         $this->snapshot = DataSnapshot::latestForSource($this->source)->first();
         $this->paginaTabla = 1;
         $this->pushChartData();
@@ -274,7 +372,10 @@ class TopPaginas extends Component
 
     protected function pushChartData(): void
     {
+        unset($this->porPaginaAgrupado, $this->topPaginasGrafico, $this->paises, $this->datosMapa);
+
         $this->dispatch('ga4-top-paginas-chart-update', porPagina: $this->topPaginasGrafico()->values()->all());
+        $this->dispatch('ga4-mapa-update', datos: $this->datosMapa(), etiqueta: $this->etiquetaMapa());
     }
 
     public function render(): View

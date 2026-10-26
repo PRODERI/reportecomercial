@@ -144,6 +144,8 @@ class GoogleAnalyticsService implements DataSourceInterface
                 fn (array $r) => ($r['keyEvents'] ?? 0) > 0,
             ));
             $porDispositivo = $this->runReportSeguro($token, $startDate, $endDate, ['date', 'deviceCategory'], [...self::METRICS_SESION, 'activeUsers'], 'por_dispositivo');
+            // País (nombre + código ISO alfa-2, que usa el mapa): día × país.
+            $porPais = $this->runReportSeguro($token, $startDate, $endDate, ['date', 'country', 'countryId'], [...self::METRICS_SESION, 'activeUsers'], 'por_pais');
             // Entradas = sesiones que empezaron en cada página (página de destino).
             $porEntrada = $this->runReportSeguro($token, $startDate, $endDate, ['date', 'landingPage'], ['sessions'], 'por_entrada');
             $porTipoUsuario = $this->runReportSeguro($token, $startDate, $endDate, ['date', 'newVsReturning'], self::METRICS_SESION, 'por_tipo_usuario');
@@ -163,6 +165,7 @@ class GoogleAnalyticsService implements DataSourceInterface
                     'por_dispositivo' => $porDispositivo,
                     'por_tipo_usuario' => $porTipoUsuario,
                     'por_entrada' => $porEntrada,
+                    'por_pais' => $porPais,
                     // Motivo por el que un reporte ampliado se rechazó o falló (clave = nombre del
                     // reporte). Se guarda en el snapshot para poder verlo en la UI sin acceso al log.
                     'avisos' => $this->avisos,
