@@ -66,6 +66,8 @@ class TopPaginas extends Component
     /** Memoización dentro del mismo request; nunca se sincroniza por Livewire (no es pública). */
     private ?array $porPaginaCompletoCache = null;
 
+    private ?array $porEntradaCompletoCache = null;
+
     public function mount(string $source = 'ga4'): void
     {
         abort_unless(in_array($source, ['ga4', 'ga4_proderi'], true), 404);
@@ -91,6 +93,15 @@ class TopPaginas extends Component
             ->all();
     }
 
+    /** @return array<int, array<string, mixed>> Entradas (día + página de destino), sin filtrar. */
+    private function porEntradaCompleto(): array
+    {
+        return $this->porEntradaCompletoCache ??= collect($this->snapshot?->payload['por_entrada'] ?? [])
+            ->map(fn (array $d) => array_merge($d, ['fecha' => $this->formatGa4Date($d['date'] ?? '')]))
+            ->values()
+            ->all();
+    }
+
     /** GA4 devuelve la dimensión "date" como "YYYYMMDD" sin separadores. */
     private function formatGa4Date(string $raw): string
     {
@@ -110,9 +121,14 @@ class TopPaginas extends Component
     #[Computed]
     public function porPaginaAgrupado(): Collection
     {
+        // Entradas por página: sesiones cuya primera página fue esa (reporte por `landingPage`).
+        $entradas = $this->filterByDate(collect($this->porEntradaCompleto()), 'fecha')
+            ->groupBy('landingPage')
+            ->map(fn (Collection $f) => (float) $f->sum('sessions'));
+
         $agrupado = $this->filterByDate(collect($this->porPaginaCompleto()), 'fecha')
             ->groupBy('pagePath')
-            ->map(function (Collection $filas, string $pagePath) {
+            ->map(function (Collection $filas, string $pagePath) use ($entradas) {
                 $usuarios = (float) $filas->sum('totalUsers');
                 $duracion = (float) $filas->sum('userEngagementDuration');
 
@@ -123,7 +139,7 @@ class TopPaginas extends Component
                     // Calidad por página (0 en snapshots anteriores a esas métricas, ver hayCalidad()).
                     'tiempoUsuario' => $usuarios > 0 ? round($duracion / $usuarios) : 0.0,
                     'keyEvents' => (float) $filas->sum('keyEvents'),
-                    'entrances' => (float) $filas->sum('entrances'),
+                    'entrances' => (float) ($entradas[$pagePath] ?? 0),
                 ];
             })
             ->sortByDesc('screenPageViews')
@@ -250,6 +266,7 @@ class TopPaginas extends Component
     public function refrescarDesdeSnapshot(): void
     {
         $this->porPaginaCompletoCache = null;
+        $this->porEntradaCompletoCache = null;
         $this->snapshot = DataSnapshot::latestForSource($this->source)->first();
         $this->paginaTabla = 1;
         $this->pushChartData();

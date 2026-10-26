@@ -106,22 +106,43 @@ it('drops only the incompatible metric and records why in the snapshot avisos', 
     Http::fake([
         'https://fake-oauth.test/token' => Http::response(['access_token' => 'fake-token']),
         'https://analyticsdata.googleapis.com/*' => function ($request) {
-            // Simula a Google rechazando `entrances` con pagePath; todo lo demás es válido.
-            if (in_array('entrances', collect($request['metrics'])->pluck('name')->all())) {
-                return Http::response(['error' => ['message' => 'Field entrances is incompatible with pagePath']], 400);
+            // Simula a Google rechazando `keyEvents` con pagePath; todo lo demás es válido.
+            $metricas = collect($request['metrics'])->pluck('name')->all();
+            if (in_array('pagePath', collect($request['dimensions'])->pluck('name')->all()) && in_array('keyEvents', $metricas)) {
+                return Http::response(['error' => ['message' => 'Field keyEvents is incompatible with pagePath']], 400);
             }
 
-            return respuestaGa4($request, [['20260801', '/inicio', 10, 10, 5, 2, 7]]);
+            return respuestaGa4($request, [['20260801', '/inicio', 10, 10, 5, 2]]);
         },
     ]);
 
     $data = (new GoogleAnalyticsService)->extract('2026-08-01', '2026-08-01')['data'];
 
-    // Conserva duración y eventos clave (el juego sin `entrances`), en vez de caer al reporte mínimo.
-    expect(array_keys($data['por_pagina'][0]))->toContain('userEngagementDuration', 'keyEvents')
-        ->and($data['por_pagina'][0])->not->toHaveKey('entrances')
-        ->and($data['avisos']['por_pagina'])->toContain('entrances')
+    // Conserva la duración (el juego sin `keyEvents`), en vez de caer al reporte mínimo.
+    expect(array_keys($data['por_pagina'][0]))->toContain('userEngagementDuration')
+        ->and($data['por_pagina'][0])->not->toHaveKey('keyEvents')
+        ->and($data['avisos']['por_pagina'])->toContain('keyEvents')
         ->and($data['avisos'])->not->toHaveKey('por_canal');
+});
+
+it('never asks for the non-existent entrances metric and gets entries from the landing page report', function () {
+    Http::fake([
+        'https://fake-oauth.test/token' => Http::response(['access_token' => 'fake-token']),
+        'https://analyticsdata.googleapis.com/*' => function ($request) {
+            if (in_array('entrances', collect($request['metrics'])->pluck('name')->all())) {
+                return Http::response(['error' => ['message' => 'Field entrances is not a valid metric']], 400);
+            }
+
+            $dims = collect($request['dimensions'])->pluck('name')->all();
+
+            return respuestaGa4($request, in_array('landingPage', $dims) ? [['20260801', '/inicio', 40]] : [['20260801', 'x', 1, 1, 1, 1]]);
+        },
+    ]);
+
+    $result = (new GoogleAnalyticsService)->extract('2026-08-01', '2026-08-01');
+
+    expect($result['data']['avisos'])->toBe([])
+        ->and($result['data']['por_entrada'][0])->toMatchArray(['landingPage' => '/inicio', 'sessions' => 40.0]);
 });
 
 it('records the reason when a complementary report fails', function () {

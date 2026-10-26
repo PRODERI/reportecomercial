@@ -161,9 +161,12 @@ it('ranks page quality by engagement time and hides pages with too few views', f
     DataSnapshot::create([
         'source' => 'ga4', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null,
         'payload' => ['por_pagina' => [
-            ['date' => '20261001', 'pagePath' => '/inscripcion', 'screenPageViews' => 200, 'totalUsers' => 100, 'userEngagementDuration' => 12000, 'keyEvents' => 30, 'entrances' => 50],
-            ['date' => '20261001', 'pagePath' => '/blog', 'screenPageViews' => 500, 'totalUsers' => 250, 'userEngagementDuration' => 5000, 'keyEvents' => 2, 'entrances' => 300],
-            ['date' => '20261001', 'pagePath' => '/rara', 'screenPageViews' => 5, 'totalUsers' => 1, 'userEngagementDuration' => 9000, 'keyEvents' => 0, 'entrances' => 1],
+            ['date' => '20261001', 'pagePath' => '/inscripcion', 'screenPageViews' => 200, 'totalUsers' => 100, 'userEngagementDuration' => 12000, 'keyEvents' => 30],
+            ['date' => '20261001', 'pagePath' => '/blog', 'screenPageViews' => 500, 'totalUsers' => 250, 'userEngagementDuration' => 5000, 'keyEvents' => 2],
+            ['date' => '20261001', 'pagePath' => '/rara', 'screenPageViews' => 5, 'totalUsers' => 1, 'userEngagementDuration' => 9000, 'keyEvents' => 0],
+        ], 'por_entrada' => [
+            ['date' => '20261001', 'landingPage' => '/inscripcion', 'sessions' => 50],
+            ['date' => '20261001', 'landingPage' => '/blog', 'sessions' => 300],
         ]],
     ]);
 
@@ -182,11 +185,11 @@ it('shows why page quality metrics are missing when the connector stored a reaso
         'source' => 'ga4', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null,
         'payload' => [
             'por_pagina' => [['date' => '20261001', 'pagePath' => '/inicio', 'screenPageViews' => 500, 'totalUsers' => 200]],
-            'avisos' => ['por_pagina' => 'Field entrances is incompatible with pagePath'],
+            'avisos' => ['por_pagina' => 'Field keyEvents is incompatible with pagePath'],
         ],
     ]);
 
-    Livewire::test(TopPaginas::class)->assertOk()->assertSee('Field entrances is incompatible with pagePath');
+    Livewire::test(TopPaginas::class)->assertOk()->assertSee('Field keyEvents is incompatible with pagePath');
 });
 
 it('shows a notice instead of page quality when the snapshot predates those metrics', function () {

@@ -87,9 +87,12 @@ class GoogleAnalyticsService implements DataSourceInterface
         ['sessions', 'keyEvents'],
     ];
 
-    /** Por página: la duración, los eventos clave y `entrances` alimentan "Calidad por página". */
+    /**
+     * Por página: la duración y los eventos clave alimentan "Calidad por página". `entrances` NO
+     * existe en la API de datos de GA4 (solo en la interfaz): las entradas salen del reporte por
+     * `landingPage` (ver `por_entrada` en extract()).
+     */
     private const JUEGOS_PAGINA = [
-        ['screenPageViews', 'totalUsers', 'userEngagementDuration', 'keyEvents', 'entrances'],
         ['screenPageViews', 'totalUsers', 'userEngagementDuration', 'keyEvents'],
         ['screenPageViews', 'totalUsers', 'userEngagementDuration'],
         ['screenPageViews', 'totalUsers'],
@@ -141,6 +144,8 @@ class GoogleAnalyticsService implements DataSourceInterface
                 fn (array $r) => ($r['keyEvents'] ?? 0) > 0,
             ));
             $porDispositivo = $this->runReportSeguro($token, $startDate, $endDate, ['date', 'deviceCategory'], [...self::METRICS_SESION, 'activeUsers'], 'por_dispositivo');
+            // Entradas = sesiones que empezaron en cada página (página de destino).
+            $porEntrada = $this->runReportSeguro($token, $startDate, $endDate, ['date', 'landingPage'], ['sessions'], 'por_entrada');
             $porTipoUsuario = $this->runReportSeguro($token, $startDate, $endDate, ['date', 'newVsReturning'], self::METRICS_SESION, 'por_tipo_usuario');
 
             return array_merge($base, [
@@ -157,6 +162,7 @@ class GoogleAnalyticsService implements DataSourceInterface
                     'por_evento_clave' => $porEventoClave,
                     'por_dispositivo' => $porDispositivo,
                     'por_tipo_usuario' => $porTipoUsuario,
+                    'por_entrada' => $porEntrada,
                     // Motivo por el que un reporte ampliado se rechazó o falló (clave = nombre del
                     // reporte). Se guarda en el snapshot para poder verlo en la UI sin acceso al log.
                     'avisos' => $this->avisos,
