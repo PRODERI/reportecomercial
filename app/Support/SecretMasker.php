@@ -5,12 +5,11 @@ namespace App\Support;
 use Illuminate\Support\Str;
 
 /**
- * Enmascara credenciales conocidas (webhook de Bitrix24, token de Facebook
- * Ads, token Sanctum de la API de reportes de Krayin/CRM Acoficum) dentro de
- * un mensaje de texto libre antes de que se loguee o se muestre en la UI.
- * Necesario porque las excepciones HTTP de Laravel (ej. errores de conexión)
- * suelen incluir la URL completa de la petición, y el webhook de Bitrix24
- * lleva el token embebido en la propia URL.
+ * Enmascara credenciales conocidas (token de Facebook Ads, token Sanctum de
+ * la API de reportes de Krayin/CRM Acoficum) dentro de un mensaje de texto
+ * libre antes de que se loguee o se muestre en la UI. Necesario porque las
+ * excepciones HTTP de Laravel (ej. errores de conexión) suelen incluir la
+ * URL completa de la petición junto con sus cabeceras o parámetros.
  *
  * Nunca loguear/mostrar `$e->getMessage()` de una llamada a estas fuentes
  * sin pasarlo antes por `SecretMasker::mask()` (regla de Fase 4, sección
@@ -31,13 +30,20 @@ class SecretMasker
         return $message;
     }
 
-    /** @return array<int, string|null> */
+    /**
+     * Se resuelven vía `SourceCredentials` y no con `config()` directo: si el
+     * token vigente se cambió desde /configuracion/credenciales, es ESE el
+     * que puede aparecer en un mensaje de error, no el de `.env`.
+     *
+     * @return array<int, string|null>
+     */
     private static function secrets(): array
     {
         return [
-            config('services.bitrix24.webhook_url'),
-            config('services.facebook_ads.system_user_token'),
-            config('services.crm_acoficum.token'),
+            SourceCredentials::get('facebook_ads.system_user_token'),
+            SourceCredentials::get('crm_acoficum.token'),
+            SourceCredentials::get('crm_proderi.token'),
+            SourceCredentials::get('facebook_proderi.system_user_token'),
         ];
     }
 }

@@ -8,6 +8,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
@@ -35,6 +36,14 @@ class Detalle extends Component
 {
     use FiltersDateRange;
 
+    /**
+     * Fuente que alimenta la vista (Acoficum o Proderi): el mismo componente
+     * sirve a las dos empresas y se distinguen por el default de la ruta.
+     * #[Locked] impide que el cliente la cambie desde el navegador.
+     */
+    #[Locked]
+    public string $source = 'facebook_ads';
+
     public ?DataSnapshot $snapshot = null;
 
     public int $campanasActivas = 0;
@@ -42,9 +51,13 @@ class Detalle extends Component
     /** Memoización dentro del mismo request; nunca se sincroniza por Livewire (no es pública). */
     private ?array $porCampanaCompletoCache = null;
 
-    public function mount(): void
+    public function mount(string $source = 'facebook_ads'): void
     {
-        $this->snapshot = DataSnapshot::latestForSource('facebook_ads')->first();
+        abort_unless(in_array($source, ['facebook_ads', 'facebook_proderi'], true), 404);
+
+        $this->source = $source;
+
+        $this->snapshot = DataSnapshot::latestForSource($this->source)->first();
         $this->campanasActivas = $this->snapshot?->payload['campanas_activas'] ?? 0;
 
         $fechas = collect($this->porCampanaCompleto())->pluck('fecha')->filter();

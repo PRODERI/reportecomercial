@@ -2,10 +2,10 @@
 
 use App\Support\SecretMasker;
 
-it('masks the bitrix24 webhook url wherever it appears in a message', function () {
-    config(['services.bitrix24.webhook_url' => 'https://acoficum.bitrix24.co/rest/39/supersecrettoken/']);
+it('masks the crm acoficum api token wherever it appears in a message', function () {
+    config(['services.crm_acoficum.token' => 'supersecrettoken']);
 
-    $message = 'Connection refused for https://acoficum.bitrix24.co/rest/39/supersecrettoken/user.get';
+    $message = 'Connection refused for https://crm.acoficum.test/api/reports?token=supersecrettoken';
     $masked = SecretMasker::mask($message);
 
     expect($masked)->not->toContain('supersecrettoken');
@@ -23,7 +23,7 @@ it('masks the facebook system user token wherever it appears in a message', func
 
 it('leaves the message untouched when no secrets are configured', function () {
     config([
-        'services.bitrix24.webhook_url' => null,
+        'services.crm_acoficum.token' => null,
         'services.facebook_ads.system_user_token' => null,
     ]);
 

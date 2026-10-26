@@ -164,7 +164,7 @@ it('filtra y suma por fecha_venta, no por fecha_cierre, cuando ambas estan prese
 });
 
 it('usa fecha_cierre como respaldo cuando fecha_venta viene vacia', function () {
-    // Negociaciones viejas migradas de Bitrix24 que nunca tuvieron
+    // Negociaciones viejas migradas del CRM anterior que nunca tuvieron
     // fecha_venta diligenciada no deben desaparecer del reporte.
     DataSnapshot::create([
         'source' => 'crm_acoficum',
@@ -186,4 +186,29 @@ it('usa fecha_cierre como respaldo cuando fecha_venta viene vacia', function () 
         ->set('hasta', '2026-03-31');
 
     expect($component->instance()->ingresoTotal)->toBe(250000.0);
+});
+
+it('reads the crm_proderi snapshot and keeps goals separate per source', function () {
+    DataSnapshot::create([
+        'source' => 'crm_proderi',
+        'extracted_at' => now(),
+        'status' => 'ok',
+        'error_message' => null,
+        'payload' => [
+            'vendedores' => [['id' => '9', 'nombre' => 'Vendedor Proderi', 'activo' => true]],
+            'origenes' => [],
+            'negociaciones_ganadas' => [
+                ['id' => '900', 'titulo' => 'Deal P', 'vendedor_id' => '9', 'valor' => 1000, 'moneda' => 'COP', 'fecha_creacion' => '2026-01-01', 'fecha_cierre' => '2026-01-10', 'origen_id' => null],
+            ],
+            'productos_vendidos' => [],
+        ],
+    ]);
+    SalesGoal::create(['source' => 'crm_acoficum', 'year' => 2026, 'month' => 1, 'target_amount' => 999]);
+
+    $this->get('/ventas/rendimiento-proderi')->assertOk()->assertSee('Rendimiento Proderi');
+
+    Livewire::test(RendimientoComercial::class, ['source' => 'crm_proderi'])
+        ->assertSet('source', 'crm_proderi')
+        ->assertSet('snapshot.source', 'crm_proderi')
+        ->assertCount('metasConfiguradas', 0);
 });

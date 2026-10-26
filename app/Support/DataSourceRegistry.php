@@ -23,6 +23,29 @@ class DataSourceRegistry
             ->values();
     }
 
+    /**
+     * Fuentes activas que realmente conviene refrescar: se omiten las que
+     * declaran `skip_if_unconfigured` (las de Proderi) mientras no tengan
+     * credenciales, para no llenar el panel de errores por una fuente que
+     * todavía no se ha configurado. En cuanto se guardan sus credenciales
+     * pasan a refrescarse solas.
+     *
+     * @return Collection<int, DataSourceInterface>
+     */
+    public function getRefreshableSources(): Collection
+    {
+        return $this->getActiveSources()
+            ->reject(fn (DataSourceInterface $source) => $this->isUnconfigured($source))
+            ->values();
+    }
+
+    /** true si la fuente pide omitirse sin credenciales y aún no las tiene. */
+    public function isUnconfigured(DataSourceInterface $source): bool
+    {
+        return (bool) config("sources.{$source->sourceName()}.skip_if_unconfigured", false)
+            && ! $source->validateConfig();
+    }
+
     public function getSource(string $name): ?DataSourceInterface
     {
         $config = config("sources.{$name}");

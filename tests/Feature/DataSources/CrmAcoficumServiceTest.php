@@ -51,11 +51,63 @@ it('extracts and normalizes crm_acoficum data into the common schema', function 
     expect($result['data']['negociaciones_ganadas'][0]['fecha_venta'])->toBeNull();
     expect($result['data']['negociaciones_ganadas'][0]['origen_id'])->toBe('Página Web');
     expect($result['data']['productos_vendidos'][0]['producto'])->toBe('Membresía');
+    expect($result['data']['productos_vendidos'][0]['cantidad'])->toBe(1.0);
     expect($result['data']['origenes'][0])->toBe(['id' => 'Página Web', 'nombre' => 'Página Web']);
 
     Http::assertSent(fn ($request) => ($request['stage_code'] ?? null) === 'won'
         && ($request['date_field'] ?? null) === 'closed_at'
         && $request->hasHeader('Authorization', 'Bearer testtoken'));
+});
+
+it('uses the products tab and falls back to the lead title when a lead has none', function () {
+    Http::fake([
+        '*api/reports/leads*' => Http::response([
+            'data' => [
+                [
+                    'id' => 3459,
+                    'title' => 'Certificación Oficial de Cumplimiento - ACOFICUM',
+                    'value' => 2495430,
+                    'closed_at' => '2026-09-23T00:00:00+00:00',
+                    'created_at' => '2026-09-01T00:00:00+00:00',
+                    'source' => 'Whatsapp',
+                    'stage_code' => 'won',
+                    'owner' => ['id' => 2, 'name' => 'Daniel Arroyo'],
+                    'products' => [],
+                ],
+                [
+                    'id' => 3460,
+                    'title' => 'Membresía Premium - Año',
+                    'value' => 1000000,
+                    'closed_at' => '2026-09-23T00:00:00+00:00',
+                    'created_at' => '2026-09-01T00:00:00+00:00',
+                    'source' => 'Web',
+                    'stage_code' => 'won',
+                    'owner' => ['id' => 2, 'name' => 'Daniel Arroyo'],
+                    // Con `products` diligenciado, manda la pestaña Productos.
+                    'products' => [
+                        ['name' => 'Membresía Premium - Año', 'quantity' => 2, 'price' => 1200000],
+                    ],
+                ],
+            ],
+            'meta' => ['current_page' => 1, 'last_page' => 1],
+        ]),
+    ]);
+
+    $result = (new CrmAcoficumService)->extract('2026-09-01', '2026-09-30');
+
+    expect($result['data']['productos_vendidos'])->toHaveCount(2);
+    expect($result['data']['productos_vendidos'][0])->toBe([
+        'deal_id' => 3459,
+        'producto' => 'Certificación Oficial de Cumplimiento - ACOFICUM',
+        'precio' => 2495430.0,
+        'cantidad' => 1.0,
+    ]);
+    expect($result['data']['productos_vendidos'][1])->toBe([
+        'deal_id' => 3460,
+        'producto' => 'Membresía Premium - Año',
+        'precio' => 1200000.0,
+        'cantidad' => 2.0,
+    ]);
 });
 
 it('extracts fecha_venta from custom_fields, separate from closed_at', function () {

@@ -1,6 +1,6 @@
 <div class="flex flex-col gap-6">
     <div>
-        <flux:heading size="xl">Google Analytics — Resumen</flux:heading>
+        <flux:heading size="xl">Google Analytics — Resumen{{ str_ends_with($source, '_proderi') ? ' · Proderi' : '' }}</flux:heading>
         <flux:text class="mt-1 text-zinc-500">
             Rango: {{ $desde }} — {{ $hasta }}
         </flux:text>

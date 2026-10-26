@@ -8,6 +8,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
@@ -36,6 +37,14 @@ class TopPaginas extends Component
 
     private const POR_PAGINA_TABLA = 20;
 
+    /**
+     * Fuente que alimenta la vista (Acoficum o Proderi): el mismo componente
+     * sirve a las dos empresas y se distinguen por el default de la ruta.
+     * #[Locked] impide que el cliente la cambie desde el navegador.
+     */
+    #[Locked]
+    public string $source = 'ga4';
+
     public ?DataSnapshot $snapshot = null;
 
     public int $paginaTabla = 1;
@@ -43,9 +52,13 @@ class TopPaginas extends Component
     /** Memoización dentro del mismo request; nunca se sincroniza por Livewire (no es pública). */
     private ?array $porPaginaCompletoCache = null;
 
-    public function mount(): void
+    public function mount(string $source = 'ga4'): void
     {
-        $this->snapshot = DataSnapshot::latestForSource('ga4')->first();
+        abort_unless(in_array($source, ['ga4', 'ga4_proderi'], true), 404);
+
+        $this->source = $source;
+
+        $this->snapshot = DataSnapshot::latestForSource($this->source)->first();
 
         $fechas = collect($this->porPaginaCompleto())->pluck('fecha')->filter();
         $this->initDateRange($fechas->min(), $fechas->max());
@@ -169,7 +182,7 @@ class TopPaginas extends Component
     public function refrescarDesdeSnapshot(): void
     {
         $this->porPaginaCompletoCache = null;
-        $this->snapshot = DataSnapshot::latestForSource('ga4')->first();
+        $this->snapshot = DataSnapshot::latestForSource($this->source)->first();
         $this->paginaTabla = 1;
         $this->pushChartData();
     }

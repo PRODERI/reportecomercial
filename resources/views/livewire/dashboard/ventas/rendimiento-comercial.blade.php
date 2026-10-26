@@ -1,9 +1,27 @@
 <div class="flex flex-col gap-6">
-    <div>
-        <flux:heading size="xl">Ventas — Rendimiento Comercial</flux:heading>
-        <flux:text class="mt-1 text-zinc-500">
-            Rango: {{ $desde }} — {{ $hasta }} ({{ $this->diasEnRango() }} días)
-        </flux:text>
+    {{-- Exportar a PDF vía impresión del navegador ("Guardar como PDF"): conserva los
+         gráficos Chart.js tal como se ven en pantalla, sin generar imágenes en servidor. --}}
+    <style>
+        @media print {
+            @page { size: A4 portrait; margin: 10mm; }
+            [data-flux-sidebar], [data-flux-header], [data-flux-sidebar-backdrop] { display: none !important; }
+            [data-flux-main] { padding: 0 !important; margin: 0 !important; }
+            body { -webkit-print-color-adjust: exact; print-color-adjust: exact; background: #fff !important; }
+            .rounded-xl { break-inside: avoid; }
+            .overflow-x-auto { overflow: visible !important; }
+        }
+    </style>
+
+    <div class="flex items-start justify-between gap-4">
+        <div>
+            <flux:heading size="xl">Ventas — {{ $this->titulo }}</flux:heading>
+            <flux:text class="mt-1 text-zinc-500">
+                Rango: {{ $desde }} — {{ $hasta }} ({{ $this->diasEnRango() }} días)
+            </flux:text>
+        </div>
+        @if ($snapshot && $snapshot->status !== 'error')
+            <flux:button icon="arrow-down-tray" size="sm" class="print:hidden" onclick="window.print()">Exportar PDF</flux:button>
+        @endif
     </div>
 
     @if (! $snapshot)
@@ -82,7 +100,7 @@
         </div>
         <flux:text class="-mt-2 text-xs text-zinc-500">
             Ticket Promedio: valor promedio de cada negociación ganada en el rango seleccionado.
-            Tiempo Promedio de Cierre: cuántos días pasan en promedio desde que se crea la negociación hasta que se gana.
+            Tiempo Promedio de Cierre: cuántos días pasan en promedio desde que se crea la negociación hasta su fecha de venta.
             Crecimiento: cuánto subió o bajó el ingreso comparado contra un período anterior de la misma duración (ej. semana vs. semana pasada, mes vs. mes pasado).
             Meta Comercial: % de cumplimiento del ingreso del rango contra la meta configurada (prorrateada por día). Usa el botón "Configurar meta" de esa tarjeta para crear/editar metas mensuales.
         </flux:text>
@@ -153,6 +171,16 @@
             </div>
             <flux:text class="mt-2 text-xs text-zinc-500">
                 Compara el ingreso de cada mes del año en curso contra la meta mensual configurada, para detectar de un vistazo qué meses estuvieron por encima o por debajo de lo esperado. No cambia con el filtro Desde/Hasta.
+            </flux:text>
+        </div>
+
+        <div class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-700">
+            <flux:heading size="lg">Ingreso por trimestre</flux:heading>
+            <div wire:ignore class="mt-4 h-72">
+                <canvas id="ventas-trimestral-chart"></canvas>
+            </div>
+            <flux:text class="mt-2 text-xs text-zinc-500">
+                Suma el ingreso de cada trimestre del año en curso y muestra si creció (verde ▲) o disminuyó (rojo ▼) frente al trimestre anterior. El T1 se compara contra el T4 del año pasado. El trimestre en curso aún está incompleto, así que su variación puede verse baja hasta que termine. No cambia con el filtro Desde/Hasta.
             </flux:text>
         </div>
 
@@ -259,6 +287,19 @@
         charts[id] = new window.Chart(canvas, config);
     };
 
+    // Al imprimir/exportar PDF la página es más angosta que la pantalla y los canvas
+    // conservan su ancho en píxeles (salían cortados). Se fuerza un ancho que quepa
+    // en A4 con márgenes de 10 mm (~718px menos el padding de la tarjeta) y se
+    // restaura al terminar. Los listeners viven en window: se reemplazan si el
+    // componente se vuelve a montar (wire:navigate) para no acumularlos.
+    const anchoImpresion = 660;
+    window.__ventasPrint?.forEach(([evento, fn]) => window.removeEventListener(evento, fn));
+    const antesDeImprimir = () => Object.values(charts).forEach(c => c.resize(anchoImpresion, c.height));
+    const despuesDeImprimir = () => Object.values(charts).forEach(c => c.resize());
+    window.addEventListener('beforeprint', antesDeImprimir);
+    window.addEventListener('afterprint', despuesDeImprimir);
+    window.__ventasPrint = [['beforeprint', antesDeImprimir], ['afterprint', despuesDeImprimir]];
+
     const renderAll = (d) => {
         upsert('ventas-mensual-chart', {
             data: {
@@ -275,6 +316,28 @@
                 ],
             },
             options: { responsive: true, maintainAspectRatio: false },
+        });
+
+        upsert('ventas-trimestral-chart', {
+            type: 'bar',
+            data: {
+                labels: d.tendenciaTrimestral.map(t => t.label),
+                datasets: [{
+                    label: 'Ingreso',
+                    data: d.tendenciaTrimestral.map(t => t.ingreso),
+                    backgroundColor: d.tendenciaTrimestral.map(t => t.variacion === null ? '#1e3a5f' : (t.variacion >= 0 ? '#16a34a' : '#dc2626')),
+                    datalabels: {
+                        display: true, anchor: 'end', align: 'end', font: { size: 10 },
+                        formatter: (valor, ctx) => {
+                            const v = d.tendenciaTrimestral[ctx.dataIndex].variacion;
+                            const linea = window.chartLabels.moneda(valor);
+                            if (v === null) return linea;
+                            return [linea, (v >= 0 ? '▲ +' : '▼ ') + v.toLocaleString('es-CO') + '% vs. anterior'];
+                        },
+                    },
+                }],
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, layout: { padding: { top: 30 } } },
         });
 
         upsert('ventas-vendedor-ingreso-chart', {
@@ -402,6 +465,7 @@
         tendenciaDiaria: @js($this->tendenciaDiaria),
         productos: @js($this->productosMasVendidos),
         proyeccion: @js($this->proyeccionCierreAno['meses']),
+        tendenciaTrimestral: @js($this->tendenciaTrimestral),
     });
 
     $wire.on('ventas-chart-update', (payload) => renderAll({
@@ -412,6 +476,7 @@
         tendenciaDiaria: payload.tendenciaDiaria,
         productos: payload.productos,
         proyeccion: payload.proyeccion,
+        tendenciaTrimestral: payload.tendenciaTrimestral,
     }));
 </script>
 @endscript

@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Model;
  */
 class SalesGoal extends Model
 {
-    protected $fillable = ['month', 'year', 'target_amount', 'updated_by'];
+    protected $fillable = ['source', 'month', 'year', 'target_amount', 'updated_by'];
 
     protected $casts = [
         'target_amount' => 'decimal:2',

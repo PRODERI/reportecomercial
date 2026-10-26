@@ -11,13 +11,14 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
 /**
  * Ventas — Rendimiento Comercial: la vista más compleja del dashboard,
  * construida sobre el snapshot del CRM de ventas (`crm_acoficum` — Krayin
- * CRM, reemplazo de Bitrix24 desde 2026-09-21; ver `CrmAcoficumService`):
+ * CRM, única fuente de ventas desde 2026-09-21; ver `CrmAcoficumService`):
  * negociaciones ganadas, vendedores, orígenes, productos. Especificación
  * visual completa y
  * decisiones de alcance acordadas con el usuario en CLAUDE.md sección 6.1
@@ -25,10 +26,9 @@ use Livewire\Component;
  * `sales_goals`).
  *
  * Todo lo filtrable por $desde/$hasta opera sobre `fecha_venta` (fecha real
- * de venta migrada de Bitrix24, con `fecha_cierre` como respaldo si faltara
- * — ver `negociaciones()`), EXCEPTO `tiempoPromedioCierre()` (mide
- * velocidad de pipeline con `fecha_cierre` a propósito) y la "Tendencia de
- * ingresos mensuales"/"Proyección de cierre de año":
+ * de venta migrada del CRM anterior, con `fecha_cierre` como respaldo si faltara
+ * — ver `negociaciones()`), incluido `tiempoPromedioCierre()`, EXCEPTO la
+ * "Tendencia de ingresos mensuales"/"Proyección de cierre de año":
  * esas dos siempre muestran enero-diciembre del AÑO EN CURSO (`now()->year`),
  * sin importar el filtro Desde/Hasta ni "todo el histórico". Historial de
  * esta decisión (2026-09-02, dos ajustes en el mismo día):
@@ -57,6 +57,14 @@ class RendimientoComercial extends Component
 {
     use FiltersDateRange;
 
+    /**
+     * Fuente CRM que alimenta la vista (`crm_acoficum` o `crm_proderi`): las
+     * dos comparten este componente y se distinguen por el default de la
+     * ruta. #[Locked] impide que el cliente la cambie desde el navegador.
+     */
+    #[Locked]
+    public string $source = 'crm_acoficum';
+
     public ?DataSnapshot $snapshot = null;
 
     public bool $mostrarConfigMeta = false;
@@ -76,9 +84,12 @@ class RendimientoComercial extends Component
 
     private ?array $origenesPorIdCache = null;
 
-    public function mount(): void
+    public function mount(string $source = 'crm_acoficum'): void
     {
-        $this->snapshot = DataSnapshot::latestForSource('crm_acoficum')->first();
+        abort_unless(in_array($source, ['crm_acoficum', 'crm_proderi'], true), 404);
+
+        $this->source = $source;
+        $this->snapshot = DataSnapshot::latestForSource($this->source)->first();
 
         $fechas = collect($this->negociaciones())->pluck('fecha_venta')->filter();
         $this->initDateRange($fechas->min(), $fechas->max());
@@ -91,11 +102,11 @@ class RendimientoComercial extends Component
      * @return array<int, array<string, mixed>> Histórico completo, sin filtrar.
      *
      * Todo lo que filtra o suma por fecha usa `fecha_venta` (la fecha real
-     * de venta, custom field migrado de Bitrix24), no `fecha_cierre` (cuándo
+     * de venta, custom field migrado del CRM anterior), no `fecha_cierre` (cuándo
      * cambió la etapa en el CRM, que puede no coincidir con cuándo se
      * cobró/facturó) — ver conversación 2026-09-21/22. Se normaliza acá, en
      * un solo lugar, con `fecha_cierre` como respaldo para negociaciones
-     * viejas migradas de Bitrix24 que nunca tuvieron `fecha_venta`
+     * viejas migradas del CRM anterior que nunca tuvieron `fecha_venta`
      * diligenciada: así ninguna negociación ganada desaparece del reporte,
      * solo cae al dato menos preciso que haya disponible.
      */
@@ -155,7 +166,7 @@ class RendimientoComercial extends Component
         $this->productosCache = null;
         $this->vendedoresPorIdCache = null;
         $this->origenesPorIdCache = null;
-        $this->snapshot = DataSnapshot::latestForSource('crm_acoficum')->first();
+        $this->snapshot = DataSnapshot::latestForSource($this->source)->first();
         $this->pushChartData();
     }
 
@@ -211,17 +222,18 @@ class RendimientoComercial extends Component
     }
 
     /**
-     * A diferencia del resto de esta clase, esta métrica usa `fecha_cierre`
-     * (cuándo cambió la etapa a Ganado en el CRM) a propósito, no
-     * `fecha_venta`: mide velocidad de pipeline (creación → cierre en el
-     * CRM), un concepto distinto de cuándo se registró la venta/pago.
+     * Días promedio entre la creación de la negociación y su `fecha_venta`
+     * (ya normalizada en `negociaciones()`, con `fecha_cierre` de respaldo si
+     * faltara), para que coincida con la fecha que usa el resto de la vista.
+     * Si `fecha_venta` cae antes de la creación (dato mal diligenciado) se
+     * cuenta como 0 días en vez de restar al promedio.
      */
     #[Computed]
     public function tiempoPromedioCierre(): ?float
     {
         $duraciones = $this->negociacionesFiltradas
-            ->filter(fn (array $d) => filled($d['fecha_creacion'] ?? null) && filled($d['fecha_cierre'] ?? null))
-            ->map(fn (array $d) => Carbon::parse($d['fecha_creacion'])->diffInDays(Carbon::parse($d['fecha_cierre'])));
+            ->filter(fn (array $d) => filled($d['fecha_creacion'] ?? null) && filled($d['fecha_venta'] ?? null))
+            ->map(fn (array $d) => max(0, Carbon::parse($d['fecha_creacion'])->startOfDay()->diffInDays(Carbon::parse($d['fecha_venta'])->startOfDay())));
 
         return $duraciones->isEmpty() ? null : round($duraciones->avg(), 1);
     }
@@ -254,11 +266,19 @@ class RendimientoComercial extends Component
         return round((($this->ingresoTotal - $ingresoPrevio) / $ingresoPrevio) * 100, 1);
     }
 
+    /** Título de la vista según la fuente: cada CRM se rotula con su empresa. */
+    #[Computed]
+    public function titulo(): string
+    {
+        return $this->source === 'crm_proderi' ? 'Rendimiento Proderi' : 'Rendimiento Acoficum';
+    }
+
     /** Suma prorrateada (por día) de las metas mensuales configuradas que caen dentro de [desde, hasta]. */
     #[Computed]
     public function metaRango(): float
     {
-        $montos = SalesGoal::all()
+        // Metas de este CRM (cada fuente tiene las suyas, ver `sales_goals.source`).
+        $montos = SalesGoal::where('source', $this->source)->get()
             ->mapWithKeys(fn (SalesGoal $g) => [sprintf('%04d-%02d', $g->year, $g->month) => (float) $g->target_amount])
             ->all();
 
@@ -362,7 +382,7 @@ class RendimientoComercial extends Component
     #[Computed]
     public function tendenciaMensual(): Collection
     {
-        $metas = SalesGoal::all()->keyBy(fn (SalesGoal $g) => sprintf('%04d-%02d', $g->year, $g->month));
+        $metas = SalesGoal::where('source', $this->source)->get()->keyBy(fn (SalesGoal $g) => sprintf('%04d-%02d', $g->year, $g->month));
         $anoActual = (int) now()->format('Y');
 
         return collect($this->negociaciones())
@@ -376,6 +396,45 @@ class RendimientoComercial extends Component
             ])
             ->sortKeys()
             ->values();
+    }
+
+    /**
+     * Ingreso por trimestre del AÑO EN CURSO (hasta el trimestre actual), con la
+     * variación % contra el trimestre inmediatamente anterior. El Q1 se compara
+     * contra el Q4 del año previo si hubo ventas en él; si el trimestre anterior
+     * no tuvo ingreso no se puede calcular un % y `variacion` queda en null.
+     * No depende del filtro Desde/Hasta (igual que `tendenciaMensual()`).
+     *
+     * @return Collection<int, array{label: string, ingreso: float, anterior: float|null, variacion: float|null}>
+     */
+    #[Computed]
+    public function tendenciaTrimestral(): Collection
+    {
+        $anoActual = (int) now()->format('Y');
+        $trimestreActual = (int) ceil(((int) now()->format('n')) / 3);
+
+        $porTrimestre = collect($this->negociaciones())
+            ->filter(fn (array $d) => filled($d['fecha_venta'] ?? null))
+            ->groupBy(fn (array $d) => (int) substr($d['fecha_venta'], 0, 4).'-Q'.(int) ceil(((int) substr($d['fecha_venta'], 5, 2)) / 3))
+            ->map(fn (Collection $grupo) => (float) $grupo->sum('valor'));
+
+        $serie = collect();
+        $anterior = $porTrimestre->get(($anoActual - 1).'-Q4');
+
+        for ($q = 1; $q <= $trimestreActual; $q++) {
+            $ingreso = (float) $porTrimestre->get("{$anoActual}-Q{$q}", 0);
+
+            $serie->push([
+                'label' => "T{$q} {$anoActual}",
+                'ingreso' => $ingreso,
+                'anterior' => $anterior,
+                'variacion' => $anterior !== null && $anterior > 0 ? round((($ingreso - $anterior) / $anterior) * 100, 1) : null,
+            ]);
+
+            $anterior = $ingreso;
+        }
+
+        return $serie;
     }
 
     /** "2026-01" → "ene 2026" (nombre corto del mes en español + año, como en el mockup). */
@@ -464,7 +523,7 @@ class RendimientoComercial extends Component
         ]);
 
         SalesGoal::updateOrCreate(
-            ['year' => $this->metaAno, 'month' => $this->metaMes],
+            ['source' => $this->source, 'year' => $this->metaAno, 'month' => $this->metaMes],
             ['target_amount' => $this->metaMonto, 'updated_by' => auth()->id()]
         );
 
@@ -479,7 +538,7 @@ class RendimientoComercial extends Component
     #[Computed]
     public function metasConfiguradas(): Collection
     {
-        return SalesGoal::orderByDesc('year')->orderByDesc('month')->get();
+        return SalesGoal::where('source', $this->source)->orderByDesc('year')->orderByDesc('month')->get();
     }
 
     protected function pushChartData(): void
@@ -493,6 +552,7 @@ class RendimientoComercial extends Component
             productos: $this->productosMasVendidos->values()->all(),
             tendenciaMensual: $this->tendenciaMensual->values()->all(),
             proyeccion: $this->proyeccionCierreAno['meses'],
+            tendenciaTrimestral: $this->tendenciaTrimestral->values()->all(),
         );
     }
 

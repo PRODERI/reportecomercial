@@ -35,16 +35,27 @@ return [
         ],
     ],
 
-    'bitrix24' => [
-        'webhook_url' => env('BITRIX24_WEBHOOK_URL'),
-        'category_id' => env('BITRIX24_CATEGORY_ID', 13),
-        'won_stage_id' => env('BITRIX24_WON_STAGE_ID', 'C13:WON'),
-    ],
-
     'crm_acoficum' => [
         'base_url' => env('CRM_ACOFICUM_BASE_URL'),
         'token' => env('CRM_ACOFICUM_API_TOKEN'),
         'currency' => env('CRM_ACOFICUM_CURRENCY', 'COP'),
+    ],
+
+    'crm_proderi' => [
+        'base_url' => env('CRM_PRODERI_BASE_URL'),
+        'token' => env('CRM_PRODERI_API_TOKEN'),
+        'currency' => env('CRM_PRODERI_CURRENCY', 'COP'),
+    ],
+
+    'facebook_proderi' => [
+        'system_user_token' => env('FB_PRODERI_SYSTEM_USER_TOKEN'),
+        'ad_account_id' => env('FB_PRODERI_AD_ACCOUNT_ID'),
+        'page_id' => env('FB_PRODERI_PAGE_ID'),
+    ],
+
+    'ga4_proderi' => [
+        'property_id' => env('GA4_PRODERI_PROPERTY_ID'),
+        'service_account_path' => env('GA4_PRODERI_SERVICE_ACCOUNT_PATH'),
     ],
 
     'ga4' => [

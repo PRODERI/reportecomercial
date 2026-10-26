@@ -1,5 +1,6 @@
 <?php
 
+use App\Livewire\Dashboard\Credenciales\Index as CredencialesIndex;
 use App\Livewire\Dashboard\Facebook\Detalle as FacebookDetalle;
 use App\Livewire\Dashboard\Facebook\Pagina as FacebookPagina;
 use App\Livewire\Dashboard\Facebook\Resumen as FacebookResumen;
@@ -28,12 +29,25 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::get('ventas/rendimiento-comercial', RendimientoComercial::class)->name('ventas.rendimiento-comercial');
     Route::get('ventas/vendedores', Vendedores::class)->name('ventas.vendedores');
+    // Proderi: mismos componentes que Acoficum; el default `source` de la ruta
+    // decide qué fuente (y por tanto qué snapshots) leen.
+    Route::get('proderi/facebook/resumen', FacebookResumen::class)->defaults('source', 'facebook_proderi')->name('proderi.facebook.resumen');
+    Route::get('proderi/facebook/detalle', FacebookDetalle::class)->defaults('source', 'facebook_proderi')->name('proderi.facebook.detalle');
+    Route::get('proderi/facebook/pagina', FacebookPagina::class)->defaults('source', 'facebook_proderi')->name('proderi.facebook.pagina');
+    Route::get('proderi/ga4/resumen', Ga4Resumen::class)->defaults('source', 'ga4_proderi')->name('proderi.ga4.resumen');
+    Route::get('proderi/ga4/top-paginas', TopPaginas::class)->defaults('source', 'ga4_proderi')->name('proderi.ga4.top-paginas');
+    Route::get('ventas/rendimiento-proderi', RendimientoComercial::class)->defaults('source', 'crm_proderi')->name('ventas.rendimiento-proderi');
+    Route::get('ventas/vendedores-proderi', Vendedores::class)->defaults('source', 'crm_proderi')->name('ventas.vendedores-proderi');
 
     // Solo admin: gestión de usuarios (registro público deshabilitado, ver
     // config/fortify.php). El propio componente además valida
     // auth()->user()->isAdmin() por si alguien navega directo a la URL.
     Route::middleware('can:admin')->group(function () {
         Route::get('usuarios', UsersIndex::class)->name('users.index');
+
+        // Credenciales de las fuentes (tokens que caducan, ids, service
+        // account de GA4). Pisan a .env sin pasar por SSH ni config:cache.
+        Route::get('configuracion/credenciales', CredencialesIndex::class)->name('credentials.index');
     });
 });
 
