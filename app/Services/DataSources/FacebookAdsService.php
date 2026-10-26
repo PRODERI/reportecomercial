@@ -27,6 +27,9 @@ use Throwable;
  */
 class FacebookAdsService implements DataSourceInterface
 {
+    /** Días hacia atrás que se piden a `/{pixel}/stats` (ver getPixelEvents). */
+    private const PIXEL_DIAS = 30;
+
     /** `action_type` de Meta para "conversación de mensajes iniciada" (click-to-WhatsApp/Messenger). */
     private const ACTION_MENSAJES = 'onsite_conversion.messaging_conversation_started_7d';
 
@@ -112,6 +115,7 @@ class FacebookAdsService implements DataSourceInterface
             $paginaOrganica = $this->getPageOrganicMetrics($startDate, $endDate);
             $campanasActivas = $this->getActiveCampaignsCount();
             $campanasInfo = $this->getCampaignsInfoSafe();
+            $eventosPixel = $this->getPixelEventsSafe($startDate, $endDate);
 
             return array_merge($base, [
                 'status' => 'ok',
@@ -124,6 +128,8 @@ class FacebookAdsService implements DataSourceInterface
                     'campanas_activas' => $campanasActivas,
                     // Estado/objetivo/presupuesto por campaña (id => datos); vacío si esa llamada falló.
                     'campanas_info' => $campanasInfo,
+                    // Eventos del Pixel / conjuntos de datos por día (ver getPixelEvents); vacío si falló.
+                    'eventos_pixel' => $eventosPixel,
                 ],
             ]);
         } catch (Throwable $e) {
@@ -202,6 +208,106 @@ class FacebookAdsService implements DataSourceInterface
         } while ($url !== null);
 
         return $rows;
+    }
+
+    /**
+     * Eventos de cada Pixel / conjunto de datos de la cuenta publicitaria, sumados por día.
+     * Descubre los conjuntos con `/{cuenta}/adspixels` y pide `/{id}/stats?aggregation=event`,
+     * que entrega conteos HORA por hora (en UTC): aquí se pasan a la zona horaria de la app y
+     * se suman por día. Meta solo conserva estos conteos un tiempo y cada página trae ~4 días de
+     * horas, así que se limita a los últimos PIXEL_DIAS días para no multiplicar las llamadas.
+     * Un conjunto que falle (permiso, tipo sin `/stats`) se omite sin afectar a los demás.
+     *
+     * @return list<array{id: string, nombre: string, eventos: list<array{fecha: string, evento: string, cantidad: int}>}>
+     */
+    public function getPixelEvents(string $startDate, string $endDate): array
+    {
+        $adAccountId = SourceCredentials::get($this->sourceName().'.ad_account_id');
+        $version = config('services.facebook_ads.api_version');
+        $token = SourceCredentials::get($this->sourceName().'.system_user_token');
+
+        $desde = max($startDate, Carbon::today()->subDays(self::PIXEL_DIAS)->toDateString());
+        $hasta = Carbon::parse($endDate)->addDay()->toDateString(); // `end_time` es exclusivo
+        $zona = config('app.timezone');
+
+        $pixels = [];
+        $url = "https://graph.facebook.com/{$version}/{$adAccountId}/adspixels";
+        $params = ['fields' => 'id,name', 'limit' => 50];
+
+        do {
+            $response = $this->getPage($token, $url, $params);
+
+            foreach ($response->json('data', []) as $p) {
+                $pixels[] = ['id' => (string) ($p['id'] ?? ''), 'nombre' => (string) ($p['name'] ?? '')];
+            }
+
+            $url = $response->json('paging.next');
+            $params = [];
+        } while ($url !== null);
+
+        $resultado = [];
+
+        foreach ($pixels as $pixel) {
+            try {
+                $porDia = [];
+                $statsUrl = "https://graph.facebook.com/{$version}/{$pixel['id']}/stats";
+                $statsParams = ['aggregation' => 'event', 'start_time' => $desde, 'end_time' => $hasta, 'limit' => 1000];
+
+                do {
+                    $response = $this->getPage($token, $statsUrl, $statsParams);
+
+                    foreach ($response->json('data', []) as $hora) {
+                        $fecha = Carbon::parse($hora['start_time'] ?? 'now')->setTimezone($zona)->toDateString();
+
+                        foreach ($hora['data'] ?? [] as $e) {
+                            $clave = $fecha.'|'.($e['value'] ?? '');
+                            $porDia[$clave] = ($porDia[$clave] ?? 0) + (int) ($e['count'] ?? 0);
+                        }
+                    }
+
+                    $statsUrl = $response->json('paging.next');
+                    $statsParams = [];
+                } while ($statsUrl !== null);
+            } catch (Throwable $e) {
+                Log::channel('sources')->warning('FacebookAdsService::getPixelEvents falló para un conjunto de datos', [
+                    'pixel' => $pixel['id'],
+                    'message' => SecretMasker::mask($e->getMessage()),
+                ]);
+
+                continue;
+            }
+
+            if ($porDia === []) {
+                continue;
+            }
+
+            $eventos = [];
+            foreach ($porDia as $clave => $cantidad) {
+                [$fecha, $evento] = explode('|', $clave, 2);
+                $eventos[] = ['fecha' => $fecha, 'evento' => $evento, 'cantidad' => $cantidad];
+            }
+
+            $resultado[] = $pixel + ['eventos' => $eventos];
+        }
+
+        return $resultado;
+    }
+
+    /**
+     * Igual que getCampaignsInfoSafe(): los eventos del Pixel son información complementaria
+     * y no deben tumbar la fuente si falla el descubrimiento de conjuntos de datos.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function getPixelEventsSafe(string $startDate, string $endDate): array
+    {
+        try {
+            return $this->getPixelEvents($startDate, $endDate);
+        } catch (Throwable $e) {
+            Log::channel('sources')->warning('FacebookAdsService::getPixelEvents falló', ['message' => SecretMasker::mask($e->getMessage())]);
+
+            return [];
+        }
     }
 
     /**

@@ -29,6 +29,7 @@ it('extracts and normalizes facebook ads + organic page data into the common sch
             'paging' => [],
         ]),
         'https://graph.facebook.com/*/act_123456/campaigns*' => Http::response(['data' => [['effective_status' => 'ACTIVE']]]),
+        'https://graph.facebook.com/*/act_123456/adspixels*' => Http::response(['data' => []]),
         // La misma edge `{page_id}?fields=...` sirve tanto para
         // followers_count como para el intercambio por Page Access Token
         // (getPageAccessToken) — el fake devuelve ambos campos siempre.
@@ -121,6 +122,7 @@ it('splits page insights requests into windows of at most 90 days (Meta limits s
     Http::fake([
         'https://graph.facebook.com/*/act_123456/insights*' => Http::response(['data' => [], 'paging' => []]),
         'https://graph.facebook.com/*/act_123456/campaigns*' => Http::response(['data' => []]),
+        'https://graph.facebook.com/*/act_123456/adspixels*' => Http::response(['data' => []]),
         'https://graph.facebook.com/*/999888777?*' => Http::response(['followers_count' => 1, 'access_token' => 'fake-page-token']),
         'https://graph.facebook.com/*/999888777/insights*' => Http::response(['data' => [['name' => 'x', 'values' => []]]]),
     ]);
@@ -138,6 +140,7 @@ it('splits page insights requests into windows of at most 90 days (Meta limits s
         + (2 * 3) // 2 métricas × 3 ventanas de 90/90/21 días
         + 1 // campañas activas
         + 1 // estado/objetivo/presupuesto de campañas
+        + 1 // descubrimiento de conjuntos de datos (sin pixels: no pide stats)
     );
 });
 
@@ -215,6 +218,7 @@ it('extracts link quality and video retention fields, and tolerates rows without
 it('maps campaign status, objective and budget by id from /campaigns', function () {
     Http::fake([
         'https://graph.facebook.com/*/act_123456/campaigns*' => Http::response([
+        'https://graph.facebook.com/*/act_123456/adspixels*' => Http::response(['data' => []]),
             'data' => [
                 ['id' => '77', 'name' => 'Video', 'effective_status' => 'ACTIVE', 'objective' => 'OUTCOME_ENGAGEMENT', 'daily_budget' => '5000000'],
                 ['id' => '78', 'name' => 'Otra', 'effective_status' => 'PAUSED', 'lifetime_budget' => '90000000'],
@@ -233,6 +237,7 @@ it('does not fail the whole source when /campaigns fails', function () {
         'https://graph.facebook.com/*/act_123456/insights*' => Http::response(['data' => [], 'paging' => []]),
         'https://graph.facebook.com/*/act_123456/campaigns?fields=name*' => Http::response(['error' => ['message' => 'sin permiso', 'code' => 200]], 403),
         'https://graph.facebook.com/*/act_123456/campaigns*' => Http::response(['data' => []]),
+        'https://graph.facebook.com/*/act_123456/adspixels*' => Http::response(['data' => []]),
         'https://graph.facebook.com/*/999888777?*' => Http::response(['followers_count' => 1, 'access_token' => 'fake-page-token']),
         'https://graph.facebook.com/*/999888777/insights*' => Http::response(['data' => [['name' => 'x', 'values' => []]]]),
     ]);
@@ -252,4 +257,34 @@ it('reports invalid config without making any request', function () {
 
     $result = $service->extract('2026-01-01', '2026-01-31');
     expect($result['status'])->toBe('error');
+});
+
+it('discovers datasets and sums hourly pixel events into days in the app timezone', function () {
+    config(['app.timezone' => 'America/Bogota']);
+
+    Http::fake([
+        'https://graph.facebook.com/*/act_123456/adspixels*' => Http::response(['data' => [
+            ['id' => '111', 'name' => 'Congreso'],
+            ['id' => '222', 'name' => 'Sin permiso'],
+        ]]),
+        'https://graph.facebook.com/*/222/stats*' => Http::response(['error' => ['message' => 'sin acceso', 'code' => 100]], 400),
+        'https://graph.facebook.com/*/111/stats*' => Http::response(['data' => [
+            // 02:00 UTC del 24 = 21:00 del 23 en Bogotá; 06:00 UTC del 24 = 01:00 del 24.
+            ['start_time' => '2026-10-24T02:00:00+0000', 'aggregation' => 'event', 'data' => [['value' => 'PageView', 'count' => 10], ['value' => 'Lead', 'count' => 1]]],
+            ['start_time' => '2026-10-24T03:00:00+0000', 'aggregation' => 'event', 'data' => [['value' => 'PageView', 'count' => 5]]],
+            ['start_time' => '2026-10-24T06:00:00+0000', 'aggregation' => 'event', 'data' => [['value' => 'PageView', 'count' => 7]]],
+        ]]),
+    ]);
+
+    $pixels = (new FacebookAdsService)->getPixelEvents('2026-10-01', '2026-10-26');
+
+    // El conjunto sin permiso se omite sin afectar al otro.
+    expect($pixels)->toHaveCount(1)
+        ->and($pixels[0]['id'])->toBe('111')
+        ->and($pixels[0]['nombre'])->toBe('Congreso');
+
+    $porClave = collect($pixels[0]['eventos'])->mapWithKeys(fn ($e) => [$e['fecha'].'|'.$e['evento'] => $e['cantidad']]);
+    expect($porClave->all())->toBe(['2026-10-23|PageView' => 15, '2026-10-23|Lead' => 1, '2026-10-24|PageView' => 7]);
+
+    Http::assertSent(fn ($r) => str_contains($r->url(), '/111/stats') && str_contains($r->url(), 'aggregation=event'));
 });
