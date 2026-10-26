@@ -31,6 +31,9 @@
                                     <flux:sidebar.item :href="route('facebook.detalle')" :current="request()->routeIs('facebook.detalle')" wire:navigate>
                                         {{ __('Detalle') }}
                                     </flux:sidebar.item>
+                                    <flux:sidebar.item :href="route('facebook.campanas')" :current="request()->routeIs('facebook.campanas')" wire:navigate>
+                                        {{ __('Campañas') }}
+                                    </flux:sidebar.item>
                                     <flux:sidebar.item :href="route('facebook.pagina')" :current="request()->routeIs('facebook.pagina')" wire:navigate>
                                         {{ __('Página (orgánico)') }}
                                     </flux:sidebar.item>
@@ -76,6 +79,9 @@
                                     </flux:sidebar.item>
                                     <flux:sidebar.item :href="route('proderi.facebook.detalle')" :current="request()->routeIs('proderi.facebook.detalle')" wire:navigate>
                                         {{ __('Detalle') }}
+                                    </flux:sidebar.item>
+                                    <flux:sidebar.item :href="route('proderi.facebook.campanas')" :current="request()->routeIs('proderi.facebook.campanas')" wire:navigate>
+                                        {{ __('Campañas') }}
                                     </flux:sidebar.item>
                                     <flux:sidebar.item :href="route('proderi.facebook.pagina')" :current="request()->routeIs('proderi.facebook.pagina')" wire:navigate>
                                         {{ __('Página (orgánico)') }}
