@@ -6,7 +6,9 @@ import world from 'world-atlas/countries-110m.json';
 
 Chart.register(ChoroplethController, GeoFeature, ColorScale, ProjectionScale);
 
-const paises = topojson.feature(world, world.objects.countries).features;
+// Sin la Antártida (id ISO 010): ocupa casi un quinto de la altura del mapa y no aporta visitantes.
+const paises = topojson.feature(world, world.objects.countries).features
+    .filter((f) => String(f.id).padStart(3, '0') !== '010');
 
 // Blanco-rosado → rojo institucional de GA4 (mismo color de las barras de Top Páginas).
 const interpolar = (t) => {
@@ -60,7 +62,13 @@ export function crearMapaMundial(canvas, datos, etiqueta) {
             },
             scales: {
                 projection: { axis: 'x', projection: 'naturalEarth1' },
-                color: { axis: 'x', interpolate: interpolar, missing: '#f1f5f9', legend: { display: false } },
+                color: {
+                    axis: 'x',
+                    interpolate: interpolar,
+                    missing: '#f1f5f9',
+                    // El color usa la raíz cuadrada del valor: la leyenda la deshace para mostrar cifras reales.
+                    ticks: { callback: (v) => new Intl.NumberFormat('es-CO').format(Math.round(v * v)) },
+                },
             },
         },
     });

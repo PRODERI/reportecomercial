@@ -182,13 +182,14 @@
                     </flux:field>
                 </div>
 
-                <div class="grid gap-4 lg:grid-cols-3">
+                <div class="grid items-start gap-4 lg:grid-cols-3">
                     <div class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-700 lg:col-span-2">
-                        <div wire:ignore class="h-96">
+                        {{-- Proporción del mapa (proyección Natural Earth sin la Antártida ≈ 2,3:1): así llena el cuadro sin franjas vacías. --}}
+                        <div wire:ignore class="aspect-[2.3/1] w-full">
                             <canvas id="ga4-mapa"></canvas>
                         </div>
                         <flux:text class="mt-2 text-xs text-zinc-500">
-                            Cuanto más oscuro el rojo, más usuarios (o sesiones, o eventos clave) vienen de ese país; los países sin datos quedan en gris. Pasa el cursor sobre un país para ver su cifra.
+                            Cuanto más oscuro el rojo, más usuarios (o sesiones, o eventos clave) vienen de ese país; la escala de la leyenda no es lineal para que se distingan también los países pequeños, y los que no tienen datos quedan en gris. Pasa el cursor sobre un país para ver su cifra.
                         </flux:text>
                     </div>
 
@@ -203,7 +204,7 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                @foreach ($this->paises->take(15) as $pais)
+                                @foreach ($this->paises->take(12) as $pais)
                                     <tr class="border-t border-neutral-100 dark:border-neutral-800" wire:key="pais-{{ $loop->index }}-{{ $pais['id'] }}">
                                         <td class="px-3 py-2 font-medium">{{ $pais['pais'] }}</td>
                                         <td class="px-3 py-2 text-right">{{ number_format($pais['activeUsers'], 0, ',', '.') }}</td>
