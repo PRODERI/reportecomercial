@@ -17,6 +17,14 @@
     ];
     $s = $this->seleccion;
     $estados = ['ACTIVE' => ['Activa', 'text-emerald-600'], 'PAUSED' => ['Pausada', 'text-amber-600'], 'CAMPAIGN_PAUSED' => ['Pausada', 'text-amber-600'], 'ADSET_PAUSED' => ['Pausada', 'text-amber-600'], 'ARCHIVED' => ['Archivada', 'text-zinc-500'], 'DELETED' => ['Eliminada', 'text-zinc-500'], 'WITH_ISSUES' => ['Con problemas', 'text-red-600'], 'IN_PROCESS' => ['En revisión', 'text-zinc-500']];
+    $objetivos = [
+        'OUTCOME_AWARENESS' => ['Reconocimiento', 'Mostrar el anuncio a la mayor cantidad de personas posible. Se mide en alcance e impresiones, no en acciones.'],
+        'OUTCOME_TRAFFIC' => ['Tráfico', 'Llevar personas a un enlace (sitio web, WhatsApp, etc.). Se mide en clics de enlace y visitas a la página.'],
+        'OUTCOME_ENGAGEMENT' => ['Interacción', 'Conseguir que la gente interactúe: mensajes, reacciones, comentarios o reproducciones de video. Aquí suelen contarse los mensajes de WhatsApp.'],
+        'OUTCOME_LEADS' => ['Clientes potenciales', 'Obtener datos de contacto de interesados (formularios, llamadas, mensajes). Se mide en costo por lead.'],
+        'OUTCOME_SALES' => ['Ventas', 'Lograr compras o conversiones en el sitio. Se mide en conversiones y su costo.'],
+        'OUTCOME_APP_PROMOTION' => ['Promoción de app', 'Conseguir instalaciones o uso de una aplicación.'],
+    ];
     $dinero = fn ($v) => $v === null ? '—' : '$'.number_format($v, 0, ',', '.');
     $info = $this->infoSeleccion;
     $fatiga = $this->fatiga;
@@ -163,7 +171,12 @@
                             <tr wire:key="efic-{{ $loop->index }}-{{ $fila['campana'] }}" class="border-t border-neutral-200 dark:border-neutral-700">
                                 <td class="px-3 py-2 font-medium">{{ $fila['campana'] !== '' ? $fila['campana'] : '(sin nombre)' }}</td>
                                 <td class="px-3 py-2 {{ $estadoClase }}">{{ $estadoTxt }}</td>
-                                <td class="px-3 py-2 text-xs text-zinc-500">{{ $fila['objetivo'] ?? '—' }}</td>
+                                <td class="px-3 py-2" title="{{ $objetivos[$fila['objetivo']][1] ?? '' }}">
+                                    <div class="text-sm">{{ $objetivos[$fila['objetivo']][0] ?? ($fila['objetivo'] ?? '—') }}</div>
+                                    @if (isset($objetivos[$fila['objetivo']]))
+                                        <div class="max-w-xs text-xs text-zinc-500">{{ $objetivos[$fila['objetivo']][1] }}</div>
+                                    @endif
+                                </td>
                                 <td class="px-3 py-2 text-right">{{ number_format($fila['pct_inversion'], 1, ',', '.') }}%</td>
                                 <td class="px-3 py-2 text-right">{{ number_format($fila['pct_mensajes'], 1, ',', '.') }}%</td>
                                 <td class="px-3 py-2 text-right font-medium {{ $fila['indice'] === null ? 'text-zinc-400' : ($fila['indice'] >= 1 ? 'text-emerald-600' : ($fila['indice'] < 0.7 ? 'text-red-600' : 'text-amber-600')) }}">{{ $fila['indice'] === null ? '—' : number_format($fila['indice'], 2, ',', '.') }}</td>
@@ -178,7 +191,7 @@
                 </table>
             </div>
             <flux:text class="mt-2 text-xs text-zinc-500">
-                Qué parte de la inversión se lleva cada campaña frente a qué parte de los mensajes de WhatsApp trae. Índice = % de mensajes ÷ % de inversión: 1,00 o más rinde igual o mejor de lo que cuesta (verde); por debajo de 0,70 se lleva mucha inversión para los mensajes que trae (rojo); "—" significa que no hay mensajes en el rango, por ejemplo en campañas de video o de tráfico, donde el índice no aplica. Una frecuencia de 3 o más (en rojo) indica que cada persona ya vio el anuncio varias veces. Estado, objetivo y presupuesto son los valores actuales en Meta, no dependen del rango; un presupuesto "—" significa que se define a nivel de conjunto de anuncios. Los presupuestos se muestran en pesos (Meta los entrega en centavos): verifícalos una vez contra Ads Manager.
+                Qué parte de la inversión se lleva cada campaña frente a qué parte de los mensajes de WhatsApp trae. Índice = % de mensajes ÷ % de inversión: 1,00 o más rinde igual o mejor de lo que cuesta (verde); por debajo de 0,70 se lleva mucha inversión para los mensajes que trae (rojo); "—" significa que no hay mensajes en el rango, por ejemplo en campañas de video o de tráfico, donde el índice no aplica. Una frecuencia de 3 o más (en rojo) indica que cada persona ya vio el anuncio varias veces. El objetivo es lo que la campaña le pidió a Meta optimizar: por eso el índice de mensajes solo es justo para campañas de Interacción, y una campaña de Tráfico o de Reconocimiento se evalúa por clics, visitas o alcance. Estado, objetivo y presupuesto son los valores actuales en Meta, no dependen del rango; un presupuesto "—" significa que se define a nivel de conjunto de anuncios. Los presupuestos se muestran en pesos (Meta los entrega en centavos): verifícalos una vez contra Ads Manager.
             </flux:text>
         </div>
 
@@ -201,7 +214,7 @@
                 @php [$eTxt, $eClase] = $estados[$info['estado']] ?? [$info['estado'] ?? '—', 'text-zinc-500']; @endphp
                 <flux:text class="mt-2 text-sm text-zinc-500">
                     Estado: <span class="font-medium {{ $eClase }}">{{ $eTxt }}</span>
-                    · Objetivo: {{ $info['objetivo'] ?? '—' }}
+                    · Objetivo: <span class="font-medium">{{ $objetivos[$info['objetivo']][0] ?? ($info['objetivo'] ?? '—') }}</span>@if (isset($objetivos[$info['objetivo']])) ({{ $objetivos[$info['objetivo']][1] }})@endif
                     · Presupuesto diario: {{ $dinero($info['presupuesto_diario']) }}
                     · Presupuesto total: {{ $dinero($info['presupuesto_total']) }}
                 </flux:text>
