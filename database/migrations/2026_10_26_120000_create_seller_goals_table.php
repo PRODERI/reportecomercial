@@ -13,6 +13,8 @@ return new class extends Migration
     {
         Schema::create('seller_goals', function (Blueprint $table) {
             $table->id();
+            // Cada CRM (Acoficum, Proderi) tiene sus propios vendedores y metas.
+            $table->string('source')->default('crm_acoficum');
             // Id del propietario en el CRM (Krayin), no un usuario de esta app:
             // los vendedores viven en el CRM y no tienen cuenta aquí.
             $table->string('vendedor_id');
@@ -22,7 +24,7 @@ return new class extends Migration
             $table->foreignId('updated_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamps();
 
-            $table->unique(['vendedor_id', 'year', 'month']);
+            $table->unique(['source', 'vendedor_id', 'year', 'month']);
         });
     }
 

@@ -1,6 +1,6 @@
 <div class="flex flex-col gap-6">
     <div>
-        <flux:heading size="xl">Ventas — Rendimiento por Vendedor</flux:heading>
+        <flux:heading size="xl">Ventas — Rendimiento por Vendedor {{ $this->empresa }}</flux:heading>
         <flux:text class="mt-1 text-zinc-500">
             Rango: {{ $desde }} — {{ $hasta }} ({{ $this->diasEnRango() }} días)
         </flux:text>

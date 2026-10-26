@@ -142,3 +142,30 @@ it('requires authentication', function () {
 
     $this->get(route('ventas.vendedores'))->assertRedirect();
 });
+
+it('keeps each CRM isolated: Proderi reads its own snapshot and goals', function () {
+    DataSnapshot::create([
+        'source' => 'crm_proderi',
+        'extracted_at' => now(),
+        'status' => 'ok',
+        'error_message' => null,
+        'payload' => [
+            'vendedores' => [['id' => 5, 'nombre' => 'Vendedora Proderi', 'activo' => true]],
+            'negociaciones_ganadas' => [],
+            'leads' => [leadDe(1, 5, 'en-gestion', 'EN GESTIÓN')],
+        ],
+    ]);
+    snapshotConDosVendedores(); // crm_acoficum
+
+    Livewire::test(Vendedores::class, ['source' => 'crm_proderi'])
+        ->assertSee('Vendedora Proderi')
+        ->assertDontSee('Daniel Arroyo')
+        ->call('seleccionar', '5')
+        ->set('metaAno', 2026)->set('metaMes', 10)->set('metaMonto', '700')
+        ->call('guardarMeta');
+
+    expect(SellerGoal::where('source', 'crm_proderi')->where('vendedor_id', '5')->count())->toBe(1)
+        ->and(SellerGoal::where('source', 'crm_acoficum')->count())->toBe(0);
+
+    Livewire::test(Vendedores::class, ['source' => 'otra'])->assertStatus(404);
+});

@@ -216,7 +216,7 @@
                         @foreach ($this->porVendedor as $fila)
                             <tr class="border-t border-neutral-100 dark:border-neutral-800">
                                 <td class="px-4 py-2">
-                                    <a href="{{ route('ventas.vendedores', ['vendedor' => $fila['vendedor_id']]) }}" wire:navigate class="font-medium text-amber-600 hover:underline">
+                                    <a href="{{ route($source === 'crm_proderi' ? 'ventas.vendedores-proderi' : 'ventas.vendedores', ['vendedor' => $fila['vendedor_id']]) }}" wire:navigate class="font-medium text-amber-600 hover:underline">
                                         {{ $fila['vendedor'] }}
                                     </a>
                                 </td>

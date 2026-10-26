@@ -30,6 +30,9 @@ class Vendedores extends Component
 {
     use FiltersDateRange;
 
+    /** Fuente CRM que lee esta vista: `crm_acoficum` (default) o `crm_proderi`, definida por el default de la ruta. */
+    public string $source = 'crm_acoficum';
+
     public ?DataSnapshot $snapshot = null;
 
     /** 'equipo' o el id del vendedor. Va en la URL para poder compartir/enlazar a un vendedor. */
@@ -46,9 +49,12 @@ class Vendedores extends Component
 
     private ?array $leadsCache = null;
 
-    public function mount(): void
+    public function mount(string $source = 'crm_acoficum'): void
     {
-        $this->snapshot = DataSnapshot::latestForSource('crm_acoficum')->first();
+        abort_unless(in_array($source, ['crm_acoficum', 'crm_proderi'], true), 404);
+
+        $this->source = $source;
+        $this->snapshot = DataSnapshot::latestForSource($this->source)->first();
 
         $this->verTodoElPeriodoVendedores();
 
@@ -72,7 +78,7 @@ class Vendedores extends Component
     public function refrescarDesdeSnapshot(): void
     {
         $this->leadsCache = null;
-        $this->snapshot = DataSnapshot::latestForSource('crm_acoficum')->first();
+        $this->snapshot = DataSnapshot::latestForSource($this->source)->first();
         unset($this->etapas, $this->filas, $this->equipo, $this->vendedores, $this->metasPorVendedor);
     }
 
@@ -96,7 +102,7 @@ class Vendedores extends Component
         }
 
         SellerGoal::updateOrCreate(
-            ['vendedor_id' => $this->pestana, 'year' => $this->metaAno, 'month' => $this->metaMes],
+            ['source' => $this->source, 'vendedor_id' => $this->pestana, 'year' => $this->metaAno, 'month' => $this->metaMes],
             ['target_amount' => $this->metaMonto, 'updated_by' => auth()->id()]
         );
 
@@ -112,7 +118,7 @@ class Vendedores extends Component
             return;
         }
 
-        SellerGoal::where('id', $id)->where('vendedor_id', $this->pestana)->delete();
+        SellerGoal::where('id', $id)->where('source', $this->source)->where('vendedor_id', $this->pestana)->delete();
         unset($this->metasPorVendedor);
     }
 
@@ -135,6 +141,12 @@ class Vendedores extends Component
         $this->preset === 'todo'
             ? $this->verTodoElPeriodoVendedores()
             : $this->aplicarPresetCalendario($this->preset);
+    }
+
+    #[Computed]
+    public function empresa(): string
+    {
+        return $this->source === 'crm_proderi' ? 'Proderi' : 'Acoficum';
     }
 
     /** @return array<string, string> codigo => nombre, en orden de embudo */
@@ -179,7 +191,7 @@ class Vendedores extends Component
     #[Computed]
     public function metasPorVendedor(): Collection
     {
-        return SellerGoal::orderByDesc('year')->orderByDesc('month')->get()->groupBy('vendedor_id');
+        return SellerGoal::where('source', $this->source)->orderByDesc('year')->orderByDesc('month')->get()->groupBy('vendedor_id');
     }
 
     /**
