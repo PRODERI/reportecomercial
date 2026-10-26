@@ -61,7 +61,7 @@ it('computes KPIs for a single selected campaign and its daily series', function
     $component = Livewire::test(Campanas::class)->call('verCampana', 'Campaña B');
 
     expect($component->instance()->seleccion()['inversion'])->toBe(400.0);
-    expect($component->instance()->serieDiaria())->toHaveCount(1);
+    expect($component->instance()->serie())->toHaveCount(1);
 });
 
 it('falls back to the total when the selected campaign has no activity in the new range', function () {
@@ -108,7 +108,7 @@ function fatigaSnapshot(): void
         'error_message' => null,
         'payload' => [
             'por_campana' => $filas,
-            'campanas_info' => ['1' => ['nombre' => 'Video', 'estado' => 'ACTIVE', 'objetivo' => 'OUTCOME_ENGAGEMENT', 'presupuesto_diario' => 5000000.0, 'presupuesto_total' => null]],
+            'campanas_info' => ['1' => ['nombre' => 'Video', 'estado' => 'ACTIVE', 'objetivo' => 'OUTCOME_ENGAGEMENT', 'presupuesto_diario' => 50000.0, 'presupuesto_total' => null]],
         ],
     ]);
 }
@@ -116,26 +116,38 @@ function fatigaSnapshot(): void
 it('flags fatigue when CTR drops and CPM / cost per message rise week over week', function () {
     fatigaSnapshot();
 
-    $fatiga = Livewire::test(Campanas::class)->instance()->fatiga();
+    $fatiga = Livewire::test(Campanas::class)->set('campana', 'Video')->instance()->fatiga();
 
-    expect($fatiga['ctr'])->toBe(-50.0)
+    expect($fatiga['comparable'])->toBeTrue()
+        ->and($fatiga['ctr'])->toBe(-50.0)
         ->and($fatiga['cpm'])->toBe(100.0)
         ->and($fatiga['costo_mensaje'])->toBe(100.0)
         ->and($fatiga['nivel'])->toBe('alerta')
         ->and($fatiga['motivos'])->toHaveCount(3);
 });
 
-it('returns no fatigue signal when there are not two weeks of data', function () {
-    campanasSnapshot();
+it('does not evaluate fatigue for the account total, only per campaign', function () {
+    fatigaSnapshot();
 
     expect(Livewire::test(Campanas::class)->instance()->fatiga())->toBeNull();
+});
+
+it('still flags high frequency when there are not two weeks of data to compare', function () {
+    campanasSnapshot();
+
+    $fatiga = Livewire::test(Campanas::class)->set('campana', 'Campaña A')->instance()->fatiga();
+
+    expect($fatiga['comparable'])->toBeFalse()
+        ->and($fatiga['ctr'])->toBeNull()
+        ->and($fatiga['nivel'])->toBe('atencion')
+        ->and($fatiga['motivos'])->toHaveCount(1); // frecuencia 6,67
 });
 
 it('computes investment vs message share, with status and budget in pesos', function () {
     fatigaSnapshot();
 
     $component = Livewire::test(Campanas::class);
-    $fila = $component->instance()->eficiencia()->first();
+    $fila = $component->instance()->ranking()->first();
 
     expect($fila['pct_inversion'])->toBe(100.0)
         ->and($fila['indice'])->toBe(1.0)
@@ -154,7 +166,7 @@ it('has no efficiency index when no campaign generated messages', function () {
         ]],
     ]);
 
-    expect(Livewire::test(Campanas::class)->instance()->eficiencia()->first()['indice'])->toBeNull();
+    expect(Livewire::test(Campanas::class)->instance()->ranking()->first()['indice'])->toBeNull();
 });
 
 it('computes link quality and video retention KPIs from totals', function () {
@@ -174,4 +186,100 @@ it('computes link quality and video retention KPIs from totals', function () {
         ->and($s['ret_25'])->toBe(50.0)
         ->and($s['ret_100'])->toBe(5.0)
         ->and($s['costo_por_thruplay'])->toBe(2.0);
+});
+
+
+function variasCampanasSnapshot(): void
+{
+    $fila = fn (string $campana, string $fecha, int $gasto, int $mensajes) => [
+        'fecha' => $fecha, 'campana' => $campana, 'gasto' => $gasto, 'impresiones' => 1000, 'clics' => 10, 'alcance' => 800, 'conversiones' => 5, 'mensajes' => $mensajes,
+    ];
+
+    DataSnapshot::create([
+        'source' => 'facebook_ads', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null,
+        'payload' => [
+            'por_campana' => [
+                $fila('Vigente', '2026-10-20', 100, 2),
+                $fila('Vieja', '2025-12-01', 300, 3),
+            ],
+            'campanas_info' => [
+                '1' => ['nombre' => 'Vigente', 'estado' => 'ACTIVE', 'objetivo' => 'OUTCOME_ENGAGEMENT', 'presupuesto_diario' => null, 'presupuesto_total' => null],
+                '2' => ['nombre' => 'Vieja', 'estado' => 'PAUSED', 'objetivo' => 'OUTCOME_TRAFFIC', 'presupuesto_diario' => null, 'presupuesto_total' => null],
+            ],
+        ],
+    ]);
+}
+
+it('shows only active campaigns by default and all of them on request, with shares over the whole range', function () {
+    variasCampanasSnapshot();
+
+    $component = Livewire::test(Campanas::class);
+
+    expect($component->instance()->ranking()->pluck('campana')->all())->toBe(['Vigente'])
+        ->and($component->instance()->ocultasPorFiltro())->toBe(1)
+        // 100 de 400 de inversión, aunque la otra campaña esté oculta por el filtro.
+        ->and($component->instance()->ranking()->first()['pct_inversion'])->toBe(25.0);
+
+    $component->set('filtro', 'todas');
+
+    expect($component->instance()->ranking()->pluck('campana')->all())->toBe(['Vieja', 'Vigente'])
+        ->and($component->instance()->ocultasPorFiltro())->toBe(0);
+});
+
+it('approximates active campaigns by recent activity when the snapshot has no campaign info', function () {
+    campanasSnapshot();
+
+    expect(Livewire::test(Campanas::class)->instance()->ranking()->pluck('campana')->all())->toBe(['Campaña A', 'Campaña B']);
+});
+
+it('lists only ACTIVE campaigns with fatigue signals as alerts', function () {
+    fatigaSnapshot();
+
+    $alertas = Livewire::test(Campanas::class)->instance()->alertas();
+
+    expect($alertas)->toHaveCount(1)
+        ->and($alertas->first()['campana'])->toBe('Video')
+        ->and($alertas->first()['nivel'])->toBe('alerta');
+
+    // Misma data pero pausada: no genera alerta.
+    DataSnapshot::query()->delete();
+    $payload = ['por_campana' => [['fecha' => '2026-10-01', 'campana' => 'Video', 'gasto' => 100, 'impresiones' => 100, 'clics' => 1, 'alcance' => 10, 'conversiones' => 0, 'mensajes' => 0]],
+        'campanas_info' => ['1' => ['nombre' => 'Video', 'estado' => 'PAUSED', 'objetivo' => null, 'presupuesto_diario' => null, 'presupuesto_total' => null]]];
+    DataSnapshot::create(['source' => 'facebook_ads', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null, 'payload' => $payload]);
+
+    expect(Livewire::test(Campanas::class)->instance()->alertas())->toBeEmpty();
+});
+
+it('groups chart series by day, week or month depending on the range length', function () {
+    $filas = [];
+    foreach (range(0, 449) as $i) {
+        $filas[] = ['fecha' => now()->parse('2025-01-01')->addDays($i)->toDateString(), 'campana' => 'X', 'gasto' => 10, 'impresiones' => 100, 'clics' => 1, 'alcance' => 50, 'conversiones' => 0, 'mensajes' => 1];
+    }
+    DataSnapshot::create(['source' => 'facebook_ads', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null, 'payload' => ['por_campana' => $filas]]);
+
+    $c = Livewire::test(Campanas::class);
+    expect($c->instance()->granularidad())->toBe('mes');
+    expect($c->instance()->serie())->toHaveCount(15); // ene-2025 … mar-2026
+
+    $c = Livewire::test(Campanas::class)->set('desde', '2025-01-01')->set('hasta', '2025-06-30');
+    expect($c->instance()->granularidad())->toBe('semana');
+    expect($c->instance()->serie()->first()['fecha'])->toBe('2024-12-30'); // lunes de la semana del 1-ene-2025
+
+    $c = Livewire::test(Campanas::class)->set('desde', '2025-01-01')->set('hasta', '2025-01-20');
+    expect($c->instance()->granularidad())->toBe('dia');
+    expect($c->instance()->serie())->toHaveCount(20);
+});
+
+it('renders the tabs, the table and the detail without errors', function () {
+    fatigaSnapshot();
+
+    Livewire::test(Campanas::class)
+        ->assertOk()
+        ->assertSee('Detalle de campaña')
+        ->assertSee('Más columnas')
+        ->assertSee('Interacción')
+        ->assertSee('1 campaña activa requiere atención')
+        ->call('verCampana', 'Video')
+        ->assertOk()
+        ->assertSee('Posible fatiga del anuncio');
 });

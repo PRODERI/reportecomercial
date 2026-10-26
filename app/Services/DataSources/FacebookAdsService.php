@@ -245,8 +245,8 @@ class FacebookAdsService implements DataSourceInterface
     /**
      * Estado, objetivo y presupuesto de cada campaña (endpoint `/campaigns`, todas las
      * campañas, no solo las activas). Es estado ACTUAL de la cuenta, no depende del rango.
-     * Los presupuestos llegan en la unidad mínima de la moneda de la cuenta (Meta); se
-     * guardan tal cual vienen y la vista los convierte.
+     * Los presupuestos llegan en la unidad mínima de la moneda de la cuenta (Meta); el peso
+     * colombiano no tiene centavos, así que ya vienen en pesos y se guardan tal cual.
      *
      * @return array<string, array<string, mixed>> Indexado por id de campaña.
      */
