@@ -161,6 +161,7 @@ it('splits page insights requests into windows of at most 90 days (Meta limits s
         'https://graph.facebook.com/*/act_123456/adspixels*' => Http::response(['data' => []]),
         'https://graph.facebook.com/*/act_123456/customconversions*' => Http::response(['data' => []]),
         'https://graph.facebook.com/*/act_123456/adsets*' => Http::response(['data' => []]),
+        'https://graph.facebook.com/*/act_123456/ads?*' => Http::response(['data' => []]),
         'https://graph.facebook.com/*/999888777?*' => Http::response(['followers_count' => 1, 'access_token' => 'fake-page-token']),
         'https://graph.facebook.com/*/999888777/insights*' => Http::response(['data' => [['name' => 'x', 'values' => []]]]),
     ]);
@@ -181,6 +182,8 @@ it('splits page insights requests into windows of at most 90 days (Meta limits s
         + 1 // descubrimiento de conjuntos de datos (sin pixels: no pide stats)
         + 1 // conversiones personalizadas
         + 1 // conjuntos de anuncios (atribución y puja)
+        + 1 // insights por anuncio
+        + 1 // estado de los anuncios
     );
 });
 

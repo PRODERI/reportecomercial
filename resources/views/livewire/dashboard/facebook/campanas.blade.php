@@ -318,7 +318,7 @@
 
             {{-- Subpestañas --}}
             <div class="flex flex-wrap gap-1 border-b border-neutral-200 dark:border-neutral-700">
-                @foreach ([['rendimiento', 'Rendimiento', true], ['ads', 'Administrador de anuncios', true], ['fatiga', 'Fatiga', true], ['trafico', 'Tráfico', $hayTrafico], ['video', 'Video', $hayVideo]] as [$clave, $etiqueta, $visible])
+                @foreach ([['rendimiento', 'Rendimiento', true], ['ads', 'Administrador de anuncios', true], ['anuncios', 'Anuncios', true], ['fatiga', 'Fatiga', true], ['trafico', 'Tráfico', $hayTrafico], ['video', 'Video', $hayVideo]] as [$clave, $etiqueta, $visible])
                     @if ($visible)
                         <button type="button" wire:key="sub-{{ $clave }}"
                             x-on:click="sub = '{{ $clave }}'; $nextTick(() => $dispatch('fb-tab-shown'))"
@@ -367,6 +367,94 @@
             {{-- Administrador de anuncios --}}
             <div x-show="sub === 'ads'" x-cloak>
                 @include('livewire.dashboard.facebook.partials.tabla-ads-manager', ['tabla' => $this->tablaAdsSeleccion])
+            </div>
+
+            {{-- Anuncios de la campaña --}}
+            <div x-show="sub === 'anuncios'" x-cloak class="flex flex-col gap-3">
+                @php
+                    $an = $this->anuncios;
+                    $thA = 'whitespace-nowrap px-3 py-2 text-right font-medium';
+                    $tdA = 'whitespace-nowrap px-3 py-2 text-right';
+                    $numA = fn ($v) => $v === null || (float) $v === 0.0 ? '—' : $num($v);
+                @endphp
+
+                @if ($an['filas'] === [])
+                    <flux:callout icon="information-circle" color="zinc">
+                        No hay anuncios con actividad en este rango{{ $this->anunciosDesde ? ' (hay datos de anuncios desde el '.$this->anunciosDesde.')' : '; se cargan en el próximo "Actualizar datos"' }}.
+                    </flux:callout>
+                @else
+                    <div class="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-700">
+                        <table class="w-full text-sm">
+                            <thead class="bg-neutral-50 text-left text-xs text-zinc-500 dark:bg-neutral-800">
+                                <tr>
+                                    <th class="sticky left-0 z-10 whitespace-nowrap bg-neutral-50 px-3 py-2 font-medium dark:bg-neutral-800">Anuncio</th>
+                                    @if ($campana === '')
+                                        <th class="whitespace-nowrap px-3 py-2 font-medium">Campaña</th>
+                                    @endif
+                                    <th class="whitespace-nowrap px-3 py-2 font-medium">Conjunto de anuncios</th>
+                                    <th class="whitespace-nowrap px-3 py-2 font-medium">Estado</th>
+                                    <th class="{{ $thA }}">Resultados</th>
+                                    <th class="{{ $thA }}">Costo por resultado</th>
+                                    <th class="{{ $thA }}">Monto gastado</th>
+                                    <th class="{{ $thA }}">Impresiones</th>
+                                    <th class="{{ $thA }}">Alcance</th>
+                                    <th class="{{ $thA }}">Clics en el enlace</th>
+                                    <th class="{{ $thA }}">CTR (enlace)</th>
+                                    <th class="{{ $thA }}">Visitas a la página</th>
+                                    <th class="{{ $thA }}">Costo por visita</th>
+                                    <th class="{{ $thA }}">Mensajes</th>
+                                    <th class="{{ $thA }}">Clientes potenciales</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($an['filas'] as $a)
+                                    @php [$eTxt, $eCls] = $estados[$a['estado']] ?? [$a['estado'] ?: '—', 'text-zinc-400']; @endphp
+                                    <tr wire:key="anuncio-{{ $loop->index }}" class="border-t border-neutral-200 dark:border-neutral-700">
+                                        <td class="sticky left-0 z-10 bg-white px-3 py-2 font-medium dark:bg-neutral-900">{{ $a['anuncio'] !== '' ? $a['anuncio'] : '(sin nombre)' }}</td>
+                                        @if ($campana === '')
+                                            <td class="whitespace-nowrap px-3 py-2">{{ $a['campana'] }}</td>
+                                        @endif
+                                        <td class="whitespace-nowrap px-3 py-2">{{ $a['conjunto'] }}</td>
+                                        <td class="whitespace-nowrap px-3 py-2 {{ $eCls }}">{{ $eTxt }}</td>
+                                        <td class="{{ $tdA }}">{{ $numA($a['resultados']) }}</td>
+                                        <td class="{{ $tdA }}">{{ $dinero($a['costo_por_resultado']) }}</td>
+                                        <td class="{{ $tdA }} text-amber-600">{{ $dinero($a['gasto']) }}</td>
+                                        <td class="{{ $tdA }}">{{ $numA($a['impresiones']) }}</td>
+                                        <td class="{{ $tdA }}">{{ $numA($a['alcance']) }}</td>
+                                        <td class="{{ $tdA }}">{{ $numA($a['clics_enlace']) }}</td>
+                                        <td class="{{ $tdA }}">{{ $a['ctr_enlace'] === null ? '—' : number_format($a['ctr_enlace'], 2, ',', '.').'%' }}</td>
+                                        <td class="{{ $tdA }}">{{ $numA($a['visitas_pagina']) }}</td>
+                                        <td class="{{ $tdA }}">{{ $dinero($a['costo_por_visita']) }}</td>
+                                        <td class="{{ $tdA }}">{{ $numA($a['mensajes']) }}</td>
+                                        <td class="{{ $tdA }}">{{ $numA($a['leads']) }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                            @php $tt = $an['totales']; @endphp
+                            <tfoot class="border-t-2 border-neutral-300 bg-neutral-50 font-medium dark:border-neutral-600 dark:bg-neutral-800">
+                                <tr>
+                                    <td class="sticky left-0 z-10 bg-neutral-50 px-3 py-2 dark:bg-neutral-800">Total de {{ count($an['filas']) }} anuncios</td>
+                                    <td @if ($campana === '') colspan="3" @else colspan="2" @endif></td>
+                                    <td class="{{ $tdA }}">{{ $numA($tt['resultados']) }}</td>
+                                    <td class="{{ $tdA }}">{{ $dinero($tt['costo_por_resultado']) }}</td>
+                                    <td class="{{ $tdA }}">{{ $dinero($tt['gasto']) }}</td>
+                                    <td class="{{ $tdA }}">{{ $numA($tt['impresiones']) }}</td>
+                                    <td class="{{ $tdA }}">{{ $numA($tt['alcance']) }}</td>
+                                    <td class="{{ $tdA }}">{{ $numA($tt['clics_enlace']) }}</td>
+                                    <td class="{{ $tdA }}">{{ $tt['ctr_enlace'] === null ? '—' : number_format($tt['ctr_enlace'], 2, ',', '.').'%' }}</td>
+                                    <td class="{{ $tdA }}">{{ $numA($tt['visitas_pagina']) }}</td>
+                                    <td class="{{ $tdA }}">{{ $dinero($tt['costo_por_visita']) }}</td>
+                                    <td class="{{ $tdA }}">{{ $numA($tt['mensajes']) }}</td>
+                                    <td class="{{ $tdA }}">{{ $numA($tt['leads']) }}</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                @endif
+
+                <flux:text class="text-xs text-zinc-500">
+                    Anuncios de {{ $campana === '' ? 'todas las campañas' : 'la campaña elegida' }} con actividad en el rango, ordenados por inversión. Sirve para ver qué creativo o conjunto de anuncios está rindiendo mejor dentro de una campaña. A nivel de anuncio solo se guardan los últimos 90 días{{ $this->anunciosDesde ? ' (datos desde el '.$this->anunciosDesde.')' : '' }}; un rango más largo se recorta a ese período. "Resultados" sigue el objetivo de la campaña, igual que en el Administrador de anuncios.
+                </flux:text>
             </div>
 
             {{-- Fatiga --}}

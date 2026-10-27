@@ -76,6 +76,39 @@ class FacebookCampaignTable
     }
 
     /**
+     * Una fila por anuncio con las mismas métricas de la tabla de campañas. El objetivo (y por
+     * tanto qué cuenta como "resultado") se toma de la campaña a la que pertenece el anuncio.
+     *
+     * @param  Collection<int, array<string, mixed>>  $filas  Filas diarias de `por_anuncio` ya filtradas.
+     * @param  array<string, mixed>  $payload
+     * @return array{filas: list<array<string, mixed>>, totales: array<string, mixed>}
+     */
+    public static function buildAnuncios(Collection $filas, array $payload): array
+    {
+        $info = $payload['campanas_info'] ?? [];
+        $estados = $payload['anuncios_estado'] ?? [];
+
+        $resultado = $filas->groupBy('anuncio_id')->map(function (Collection $g, string $id) use ($info, $estados) {
+            $primera = $g->first();
+
+            return self::kpis($g, [], $info[$primera['campana_id'] ?? '']['objetivo'] ?? null) + [
+                'anuncio' => (string) ($primera['anuncio'] ?? ''),
+                'conjunto' => (string) ($primera['conjunto'] ?? ''),
+                'campana' => (string) ($primera['campana'] ?? ''),
+                'estado' => $estados[$id] ?? null,
+                'mensajes' => (float) $g->sum('mensajes'),
+            ];
+        })->sortByDesc('gasto')->values()->all();
+
+        $totales = self::kpis($filas, [], null);
+        $totales['resultados'] = (float) collect($resultado)->sum('resultados');
+        $totales['costo_por_resultado'] = $totales['resultados'] > 0 ? round($totales['gasto'] / $totales['resultados'], 0) : null;
+        $totales['mensajes'] = (float) $filas->sum('mensajes');
+
+        return ['filas' => $resultado, 'totales' => $totales];
+    }
+
+    /**
      * Métricas de un grupo de filas diarias. "Resultados" sigue la lógica de Meta: depende del
      * objetivo de la campaña (tráfico → visitas a la página, clientes potenciales → leads,
      * resto → conversaciones de mensajes); el total lo recalcula build() sumando las campañas.

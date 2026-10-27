@@ -275,6 +275,32 @@ class Campanas extends Component
         return FacebookCampaignTable::build($this->filasSeleccion(), $this->snapshot?->payload ?? []);
     }
 
+    /**
+     * Anuncios de la campaña elegida (o de todas) con actividad en el rango. `por_anuncio` solo
+     * guarda los últimos días (ver FacebookAdsService::ANUNCIOS_DIAS), así que rangos más largos
+     * quedan recortados; `anunciosDesde` informa desde cuándo hay datos.
+     *
+     * @return array{filas: list<array<string, mixed>>, totales: array<string, mixed>}
+     */
+    #[Computed]
+    public function anuncios(): array
+    {
+        $filas = $this->filterByDate(collect($this->snapshot?->payload['por_anuncio'] ?? []), 'fecha');
+
+        if ($this->campana !== '') {
+            $filas = $filas->where('campana', $this->campana);
+        }
+
+        return FacebookCampaignTable::buildAnuncios($filas, $this->snapshot?->payload ?? []);
+    }
+
+    /** Primer día con datos a nivel de anuncio (null si el snapshot no los trae). */
+    #[Computed]
+    public function anunciosDesde(): ?string
+    {
+        return collect($this->snapshot?->payload['por_anuncio'] ?? [])->min('fecha');
+    }
+
     /** @return int Campañas del rango que quedan fuera del filtro actual (para el aviso "ver todas"). */
     #[Computed]
     public function ocultasPorFiltro(): int

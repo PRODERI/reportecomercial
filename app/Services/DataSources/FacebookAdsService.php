@@ -36,6 +36,9 @@ class FacebookAdsService implements DataSourceInterface
     /** `action_type` de Meta para visitas a la página de destino (requiere pixel/SDK en el destino). */
     private const ACTION_VISITA_PAGINA = 'landing_page_view';
 
+    /** Días hacia atrás que se piden a nivel de anuncio (ver getAdInsights). */
+    private const ANUNCIOS_DIAS = 90;
+
     /** `action_type` de Meta para clientes potenciales (leads). */
     private const ACTION_LEAD = 'lead';
 
@@ -124,6 +127,7 @@ class FacebookAdsService implements DataSourceInterface
             $eventosPixel = $this->getPixelEventsSafe($startDate, $endDate);
             $personalizadas = $this->getCustomConversionsSafe();
             $adsetsInfo = $this->getAdsetsInfoSafe();
+            $anuncios = $this->getAdsSafe($startDate, $endDate);
 
             return array_merge($base, [
                 'status' => 'ok',
@@ -142,6 +146,9 @@ class FacebookAdsService implements DataSourceInterface
                     'conversiones_personalizadas' => $personalizadas,
                     // campaign_id => atribución y puja tomadas de sus conjuntos de anuncios.
                     'adsets_info' => $adsetsInfo,
+                    // Anuncios: filas diarias (últimos ANUNCIOS_DIAS días) y estado actual (id => estado).
+                    'por_anuncio' => $anuncios['filas'],
+                    'anuncios_estado' => $anuncios['estados'],
                 ],
             ]);
         } catch (Throwable $e) {
@@ -224,6 +231,112 @@ class FacebookAdsService implements DataSourceInterface
         } while ($url !== null);
 
         return $rows;
+    }
+
+    /**
+     * Rendimiento por anuncio (`level=ad`), día por día, de los últimos ANUNCIOS_DIAS días como
+     * máximo: a nivel de anuncio el histórico completo multiplicaría las filas del snapshot, así
+     * que se acota igual que los eventos del Pixel. Complementaria a getCampaignInsights().
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function getAdInsights(string $startDate, string $endDate): array
+    {
+        $token = SourceCredentials::get($this->sourceName().'.system_user_token');
+        $version = config('services.facebook_ads.api_version');
+        $desde = max($startDate, Carbon::today()->subDays(self::ANUNCIOS_DIAS)->toDateString());
+
+        $rows = [];
+        $url = "https://graph.facebook.com/{$version}/".SourceCredentials::get($this->sourceName().'.ad_account_id').'/insights';
+        $params = [
+            'level' => 'ad',
+            'fields' => 'ad_id,ad_name,adset_name,campaign_id,campaign_name,spend,impressions,reach,clicks,inline_link_clicks,actions',
+            'time_range' => json_encode(['since' => $desde, 'until' => $endDate]),
+            'time_increment' => 1,
+            'limit' => 200,
+        ];
+
+        do {
+            $response = $this->getPage($token, $url, $params);
+
+            foreach ($response->json('data', []) as $row) {
+                $actions = $row['actions'] ?? [];
+                $rows[] = [
+                    'fecha' => $row['date_start'] ?? null,
+                    'anuncio_id' => $row['ad_id'] ?? '',
+                    'anuncio' => $row['ad_name'] ?? '',
+                    'conjunto' => $row['adset_name'] ?? '',
+                    'campana_id' => $row['campaign_id'] ?? '',
+                    'campana' => $row['campaign_name'] ?? '',
+                    'gasto' => (float) ($row['spend'] ?? 0),
+                    'impresiones' => (int) ($row['impressions'] ?? 0),
+                    'alcance' => (int) ($row['reach'] ?? 0),
+                    'clics' => (int) ($row['clicks'] ?? 0),
+                    'clics_enlace' => (int) ($row['inline_link_clicks'] ?? 0),
+                    'mensajes' => $this->actionValue($actions, self::ACTION_MENSAJES),
+                    'visitas_pagina' => $this->actionValue($actions, self::ACTION_VISITA_PAGINA),
+                    'leads' => $this->actionValue($actions, self::ACTION_LEAD),
+                    'personalizadas' => $this->customConversionValues($actions),
+                ];
+            }
+
+            $url = $response->json('paging.next');
+            $params = [];
+        } while ($url !== null);
+
+        return $rows;
+    }
+
+    /**
+     * Estado actual de cada anuncio (id => effective_status) desde `/ads`.
+     *
+     * @return array<string, string>
+     */
+    public function getAdsStatus(): array
+    {
+        $token = SourceCredentials::get($this->sourceName().'.system_user_token');
+        $version = config('services.facebook_ads.api_version');
+        $url = "https://graph.facebook.com/{$version}/".SourceCredentials::get($this->sourceName().'.ad_account_id').'/ads';
+        $params = ['fields' => 'effective_status', 'limit' => 200];
+        $estados = [];
+
+        do {
+            $response = $this->getPage($token, $url, $params);
+
+            foreach ($response->json('data', []) as $a) {
+                $estados[(string) ($a['id'] ?? '')] = (string) ($a['effective_status'] ?? '');
+            }
+
+            $url = $response->json('paging.next');
+            $params = [];
+        } while ($url !== null);
+
+        return $estados;
+    }
+
+    /**
+     * Los anuncios son información complementaria: si fallan (permiso, cuota) no deben tumbar la fuente.
+     *
+     * @return array{filas: list<array<string, mixed>>, estados: array<string, string>}
+     */
+    private function getAdsSafe(string $startDate, string $endDate): array
+    {
+        try {
+            $filas = $this->getAdInsights($startDate, $endDate);
+        } catch (Throwable $e) {
+            Log::channel('sources')->warning('FacebookAdsService::getAdInsights falló', ['message' => SecretMasker::mask($e->getMessage())]);
+
+            return ['filas' => [], 'estados' => []];
+        }
+
+        try {
+            $estados = $this->getAdsStatus();
+        } catch (Throwable $e) {
+            Log::channel('sources')->warning('FacebookAdsService::getAdsStatus falló', ['message' => SecretMasker::mask($e->getMessage())]);
+            $estados = [];
+        }
+
+        return ['filas' => $filas, 'estados' => $estados];
     }
 
     /**
