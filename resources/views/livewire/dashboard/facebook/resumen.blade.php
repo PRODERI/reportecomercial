@@ -84,45 +84,9 @@
             </flux:text>
         </div>
 
-        <div class="rounded-xl border border-neutral-200 dark:border-neutral-700">
-            <div class="p-4">
-                <flux:heading size="lg">Comparativa por campaña</flux:heading>
-            </div>
-            <div class="overflow-x-auto">
-                <table class="w-full text-sm">
-                    <thead class="bg-neutral-50 text-left dark:bg-neutral-800">
-                        <tr>
-                            <th class="px-4 py-2">Campaña</th>
-                            <th class="px-4 py-2">Inversión</th>
-                            <th class="px-4 py-2">Clics</th>
-                            <th class="px-4 py-2">CTR</th>
-                            <th class="px-4 py-2">Resultados</th>
-                            <th class="px-4 py-2">Costo/Resultado</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @forelse ($this->porCampanaAgrupado() as $campana)
-                            <tr class="border-t border-neutral-100 dark:border-neutral-800">
-                                <td class="px-4 py-2">{{ $campana['campana'] }}</td>
-                                <td class="px-4 py-2">${{ number_format($campana['gasto'], 0, ',', '.') }}</td>
-                                <td class="px-4 py-2">{{ number_format($campana['clics'], 0, ',', '.') }}</td>
-                                <td class="px-4 py-2">{{ number_format($campana['ctr'], 2) }}%</td>
-                                <td class="px-4 py-2">{{ number_format($campana['resultados'], 0, ',', '.') }}</td>
-                                <td class="px-4 py-2">${{ number_format($campana['costo_por_resultado'], 0, ',', '.') }}</td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="6" class="px-4 py-6 text-center text-zinc-500">Sin campañas en el rango seleccionado.</td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                </table>
-            </div>
-            <div class="p-4 pt-0">
-                <flux:text class="text-xs text-zinc-500">
-                    Compara inversión, clics, CTR, resultados y costo por resultado entre campañas en el rango seleccionado, para decidir dónde redirigir presupuesto.
-                </flux:text>
-            </div>
+        <div>
+            <flux:heading size="lg" class="mb-3">Comparativa por campaña</flux:heading>
+            @include('livewire.dashboard.facebook.partials.tabla-ads-manager', ['tabla' => $this->tablaAds])
         </div>
     @endif
 </div>

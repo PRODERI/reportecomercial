@@ -36,6 +36,12 @@ class FacebookAdsService implements DataSourceInterface
     /** `action_type` de Meta para visitas a la página de destino (requiere pixel/SDK en el destino). */
     private const ACTION_VISITA_PAGINA = 'landing_page_view';
 
+    /** `action_type` de Meta para clientes potenciales (leads). */
+    private const ACTION_LEAD = 'lead';
+
+    /** Prefijo del `action_type` de una conversión personalizada: `offsite_conversion.custom.<id>`. */
+    private const ACTION_CUSTOM_PREFIX = 'offsite_conversion.custom.';
+
     /** `action_type` de Meta para reproducciones de video de 3 segundos. */
     private const ACTION_VIDEO_3S = 'video_view';
 
@@ -116,6 +122,8 @@ class FacebookAdsService implements DataSourceInterface
             $campanasActivas = $this->getActiveCampaignsCount();
             $campanasInfo = $this->getCampaignsInfoSafe();
             $eventosPixel = $this->getPixelEventsSafe($startDate, $endDate);
+            $personalizadas = $this->getCustomConversionsSafe();
+            $adsetsInfo = $this->getAdsetsInfoSafe();
 
             return array_merge($base, [
                 'status' => 'ok',
@@ -130,6 +138,10 @@ class FacebookAdsService implements DataSourceInterface
                     'campanas_info' => $campanasInfo,
                     // Eventos del Pixel / conjuntos de datos por día (ver getPixelEvents); vacío si falló.
                     'eventos_pixel' => $eventosPixel,
+                    // id => nombre de las conversiones personalizadas de la cuenta (columnas extra de las tablas).
+                    'conversiones_personalizadas' => $personalizadas,
+                    // campaign_id => atribución y puja tomadas de sus conjuntos de anuncios.
+                    'adsets_info' => $adsetsInfo,
                 ],
             ]);
         } catch (Throwable $e) {
@@ -200,6 +212,10 @@ class FacebookAdsService implements DataSourceInterface
                     'video_p75' => $this->videoValue($row['video_p75_watched_actions'] ?? []),
                     'video_p100' => $this->videoValue($row['video_p100_watched_actions'] ?? []),
                     'thruplay' => $this->videoValue($row['video_thruplay_watched_actions'] ?? []),
+                    // Clientes potenciales (acción `lead`, ya agrupa formularios, pixel y mensajes).
+                    'leads' => $this->actionValue($row['actions'] ?? [], self::ACTION_LEAD),
+                    // Conversiones personalizadas (id => cantidad); el nombre sale de `conversiones_personalizadas`.
+                    'personalizadas' => $this->customConversionValues($row['actions'] ?? []),
                 ];
             }
 
@@ -338,6 +354,106 @@ class FacebookAdsService implements DataSourceInterface
     }
 
     /**
+     * Cantidad por conversión personalizada dentro de `actions` (id => valor, solo las > 0).
+     *
+     * @param  array<int, array<string, mixed>>  $actions
+     * @return array<string, float>
+     */
+    private function customConversionValues(array $actions): array
+    {
+        $valores = [];
+
+        foreach ($actions as $a) {
+            $tipo = (string) ($a['action_type'] ?? '');
+
+            if (str_starts_with($tipo, self::ACTION_CUSTOM_PREFIX) && (float) ($a['value'] ?? 0) > 0) {
+                $valores[substr($tipo, strlen(self::ACTION_CUSTOM_PREFIX))] = (float) $a['value'];
+            }
+        }
+
+        return $valores;
+    }
+
+    /**
+     * Nombres de las conversiones personalizadas de la cuenta (id => nombre), para titular las
+     * columnas. Información complementaria: si falla (permiso, cuota) se registra y queda vacío.
+     *
+     * @return array<string, string>
+     */
+    private function getCustomConversionsSafe(): array
+    {
+        try {
+            $token = SourceCredentials::get($this->sourceName().'.system_user_token');
+            $version = config('services.facebook_ads.api_version');
+            $url = 'https://graph.facebook.com/'.$version.'/'.SourceCredentials::get($this->sourceName().'.ad_account_id').'/customconversions';
+            $params = ['fields' => 'id,name', 'limit' => 200];
+            $nombres = [];
+
+            do {
+                $response = $this->getPage($token, $url, $params);
+
+                foreach ($response->json('data', []) as $c) {
+                    $nombres[(string) ($c['id'] ?? '')] = (string) ($c['name'] ?? '');
+                }
+
+                $url = $response->json('paging.next');
+                $params = [];
+            } while ($url !== null);
+
+            return $nombres;
+        } catch (Throwable $e) {
+            Log::channel('sources')->warning('FacebookAdsService::getCustomConversions falló', ['message' => SecretMasker::mask($e->getMessage())]);
+
+            return [];
+        }
+    }
+
+    /**
+     * Configuración de atribución y estrategia de puja por campaña, leídas de sus conjuntos de
+     * anuncios (en Meta ambas viven ahí; la puja puede además venir de la campaña). Si una campaña
+     * tiene varios conjuntos se toma el primero que las defina. Información complementaria:
+     * si falla se registra y queda vacío.
+     *
+     * @return array<string, array{atribucion: ?string, puja: ?string}> Indexado por id de campaña.
+     */
+    private function getAdsetsInfoSafe(): array
+    {
+        try {
+            $token = SourceCredentials::get($this->sourceName().'.system_user_token');
+            $version = config('services.facebook_ads.api_version');
+            $url = 'https://graph.facebook.com/'.$version.'/'.SourceCredentials::get($this->sourceName().'.ad_account_id').'/adsets';
+            $params = ['fields' => 'campaign_id,attribution_spec,bid_strategy', 'limit' => 200];
+            $info = [];
+            $evento = ['CLICK_THROUGH' => 'clic', 'VIEW_THROUGH' => 'ver', 'ENGAGED_VIDEO_VIEW' => 'reproducción'];
+
+            do {
+                $response = $this->getPage($token, $url, $params);
+
+                foreach ($response->json('data', []) as $s) {
+                    $id = (string) ($s['campaign_id'] ?? '');
+                    $atribucion = collect($s['attribution_spec'] ?? [])
+                        ->map(fn (array $a) => ($a['window_days'] ?? '?').' '.((int) ($a['window_days'] ?? 0) === 1 ? 'día' : 'días').' tras '.($evento[$a['event_type'] ?? ''] ?? strtolower((string) ($a['event_type'] ?? ''))))
+                        ->implode(' o ');
+
+                    $info[$id] = [
+                        'atribucion' => ($info[$id]['atribucion'] ?? null) ?: ($atribucion ?: null),
+                        'puja' => ($info[$id]['puja'] ?? null) ?: ($s['bid_strategy'] ?? null),
+                    ];
+                }
+
+                $url = $response->json('paging.next');
+                $params = [];
+            } while ($url !== null);
+
+            return $info;
+        } catch (Throwable $e) {
+            Log::channel('sources')->warning('FacebookAdsService::getAdsetsInfo falló', ['message' => SecretMasker::mask($e->getMessage())]);
+
+            return [];
+        }
+    }
+
+    /**
      * Los campos `video_*_watched_actions` vienen como lista de `{action_type, value}`
      * (un solo elemento, `video_view`); se devuelve su valor sumado.
      *
@@ -365,7 +481,7 @@ class FacebookAdsService implements DataSourceInterface
         $info = [];
         $url = "https://graph.facebook.com/{$version}/{$adAccountId}/campaigns";
         $params = [
-            'fields' => 'name,effective_status,objective,daily_budget,lifetime_budget,start_time,stop_time',
+            'fields' => 'name,effective_status,objective,daily_budget,lifetime_budget,start_time,stop_time,bid_strategy',
             'limit' => 200,
         ];
 
@@ -381,6 +497,7 @@ class FacebookAdsService implements DataSourceInterface
                     'presupuesto_total' => isset($c['lifetime_budget']) ? (float) $c['lifetime_budget'] : null,
                     'inicio' => $c['start_time'] ?? null,
                     'fin' => $c['stop_time'] ?? null,
+                    'puja' => $c['bid_strategy'] ?? null,
                 ];
             }
 

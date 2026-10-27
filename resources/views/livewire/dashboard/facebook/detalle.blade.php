@@ -106,9 +106,17 @@
             </flux:text>
         </div>
 
-        {{-- 4. Tendencia y Crecimiento --}}
+        {{-- 4. Detalle por campaña --}}
         <div>
-            <flux:heading size="lg">4. Tendencia y Crecimiento</flux:heading>
+            <flux:heading size="lg">4. Detalle por campaña</flux:heading>
+            <div class="mt-3">
+                @include('livewire.dashboard.facebook.partials.tabla-ads-manager', ['tabla' => $this->tablaAds])
+            </div>
+        </div>
+
+        {{-- 5. Tendencia y Crecimiento --}}
+        <div>
+            <flux:heading size="lg">5. Tendencia y Crecimiento</flux:heading>
             <div class="mt-3 rounded-xl border border-neutral-200 p-4 dark:border-neutral-700">
                 <flux:heading size="md">Inversión mensual</flux:heading>
                 <div wire:ignore class="mt-4 h-72">

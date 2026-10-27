@@ -4,6 +4,7 @@ namespace App\Livewire\Dashboard\Facebook;
 
 use App\Livewire\Concerns\FiltersDateRange;
 use App\Models\DataSnapshot;
+use App\Support\FacebookCampaignTable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
@@ -107,6 +108,16 @@ class Resumen extends Component
             })
             ->sortByDesc('gasto')
             ->values();
+    }
+
+    /** Tabla estilo Administrador de anuncios de Meta (ver FacebookCampaignTable). @return array<string, mixed> */
+    #[Computed]
+    public function tablaAds(): array
+    {
+        return FacebookCampaignTable::build(
+            $this->filterByDate(collect($this->porCampanaCompleto()), 'fecha'),
+            $this->snapshot?->payload ?? [],
+        );
     }
 
     /** Los 8 KPIs del encabezado, agregados sobre la comparativa ya filtrada. @return array<string, float|int> */

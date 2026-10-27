@@ -4,6 +4,7 @@ namespace App\Livewire\Dashboard\Facebook;
 
 use App\Livewire\Concerns\FiltersDateRange;
 use App\Models\DataSnapshot;
+use App\Support\FacebookCampaignTable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
@@ -82,6 +83,13 @@ class Detalle extends Component
     public function filasEnRango(): Collection
     {
         return $this->filterByDate(collect($this->porCampanaCompleto()), 'fecha');
+    }
+
+    /** Tabla estilo Administrador de anuncios de Meta (ver FacebookCampaignTable). @return array<string, mixed> */
+    #[Computed]
+    public function tablaAds(): array
+    {
+        return FacebookCampaignTable::build($this->filasEnRango(), $this->snapshot?->payload ?? []);
     }
 
     /**

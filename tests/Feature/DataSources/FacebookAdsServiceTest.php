@@ -118,11 +118,49 @@ it('surfaces the raw error message instead of a misleading "token expired" when 
     expect($result['error_message'])->toContain('valid insights metric');
 });
 
+it('extracts leads, custom conversions, attribution and bidding strategy for the ads-manager table', function () {
+    Http::fake([
+        'https://graph.facebook.com/*/act_123456/insights*' => Http::response([
+            'data' => [[
+                'date_start' => '2026-08-04',
+                'campaign_id' => '11',
+                'campaign_name' => 'Campaña A',
+                'spend' => '100',
+                'impressions' => '1000',
+                'actions' => [
+                    ['action_type' => 'lead', 'value' => '5'],
+                    ['action_type' => 'offsite_conversion.custom.777', 'value' => '3'],
+                ],
+            ]],
+            'paging' => [],
+        ]),
+        'https://graph.facebook.com/*/act_123456/customconversions*' => Http::response(['data' => [['id' => '777', 'name' => 'Clic Pagar Premium']]]),
+        'https://graph.facebook.com/*/act_123456/adsets*' => Http::response(['data' => [[
+            'campaign_id' => '11',
+            'bid_strategy' => 'LOWEST_COST_WITHOUT_CAP',
+            'attribution_spec' => [['event_type' => 'CLICK_THROUGH', 'window_days' => 7]],
+        ]]]),
+        'https://graph.facebook.com/*/act_123456/campaigns*' => Http::response(['data' => []]),
+        'https://graph.facebook.com/*/act_123456/adspixels*' => Http::response(['data' => []]),
+        'https://graph.facebook.com/*/999888777?*' => Http::response(['followers_count' => 1, 'access_token' => 'fake-page-token']),
+        'https://graph.facebook.com/*/999888777/insights*' => Http::response(['data' => []]),
+    ]);
+
+    $data = (new FacebookAdsService)->extract('2026-08-04', '2026-08-04')['data'];
+
+    expect($data['por_campana'][0]['leads'])->toBe(5.0);
+    expect($data['por_campana'][0]['personalizadas'])->toBe(['777' => 3.0]);
+    expect($data['conversiones_personalizadas'])->toBe(['777' => 'Clic Pagar Premium']);
+    expect($data['adsets_info']['11'])->toBe(['atribucion' => '7 días tras clic', 'puja' => 'LOWEST_COST_WITHOUT_CAP']);
+});
+
 it('splits page insights requests into windows of at most 90 days (Meta limits since/until to ~93 days)', function () {
     Http::fake([
         'https://graph.facebook.com/*/act_123456/insights*' => Http::response(['data' => [], 'paging' => []]),
         'https://graph.facebook.com/*/act_123456/campaigns*' => Http::response(['data' => []]),
         'https://graph.facebook.com/*/act_123456/adspixels*' => Http::response(['data' => []]),
+        'https://graph.facebook.com/*/act_123456/customconversions*' => Http::response(['data' => []]),
+        'https://graph.facebook.com/*/act_123456/adsets*' => Http::response(['data' => []]),
         'https://graph.facebook.com/*/999888777?*' => Http::response(['followers_count' => 1, 'access_token' => 'fake-page-token']),
         'https://graph.facebook.com/*/999888777/insights*' => Http::response(['data' => [['name' => 'x', 'values' => []]]]),
     ]);
@@ -141,6 +179,8 @@ it('splits page insights requests into windows of at most 90 days (Meta limits s
         + 1 // campañas activas
         + 1 // estado/objetivo/presupuesto de campañas
         + 1 // descubrimiento de conjuntos de datos (sin pixels: no pide stats)
+        + 1 // conversiones personalizadas
+        + 1 // conjuntos de anuncios (atribución y puja)
     );
 });
 
