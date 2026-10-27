@@ -71,7 +71,7 @@
     $textoGranularidad = ['dia' => 'por día', 'semana' => 'por semana', 'mes' => 'por mes'][$granularidad];
 @endphp
 
-<div class="flex flex-col gap-6" x-data="{ tab: 'campanas', sub: 'rendimiento', mas: false }">
+<div class="flex flex-col gap-6" x-data="{ tab: 'campanas', sub: 'rendimiento', mas: false, vista: 'compacta' }">
     <div>
         <flux:heading size="xl">Facebook Ads — Campañas{{ $esProderi ? ' · Proderi' : '' }}</flux:heading>
         <flux:text class="mt-1 text-zinc-500">
@@ -171,12 +171,26 @@
                     <button type="button" wire:click="$set('filtro', 'todas')"
                         class="rounded-md px-3 py-1 {{ $filtro === 'todas' ? 'bg-zinc-800 text-white dark:bg-white dark:text-zinc-900' : 'text-zinc-500' }}">Todas</button>
                 </div>
-                <button type="button" class="text-sm text-zinc-500 underline decoration-dotted hover:text-zinc-800 dark:hover:text-white" x-on:click="mas = ! mas">
-                    <span x-text="mas ? 'Menos columnas' : 'Más columnas'"></span>
-                </button>
+                <div class="flex items-center gap-4">
+                    <div class="inline-flex rounded-lg border border-neutral-200 p-0.5 text-sm dark:border-neutral-700">
+                        <button type="button" x-on:click="vista = 'compacta'"
+                            x-bind:class="vista === 'compacta' ? 'bg-zinc-800 text-white dark:bg-white dark:text-zinc-900' : 'text-zinc-500'"
+                            class="rounded-md px-3 py-1">Compacta</button>
+                        <button type="button" x-on:click="vista = 'ads'"
+                            x-bind:class="vista === 'ads' ? 'bg-zinc-800 text-white dark:bg-white dark:text-zinc-900' : 'text-zinc-500'"
+                            class="rounded-md px-3 py-1">Administrador de anuncios</button>
+                    </div>
+                    <button type="button" x-show="vista === 'compacta'" class="text-sm text-zinc-500 underline decoration-dotted hover:text-zinc-800 dark:hover:text-white" x-on:click="mas = ! mas">
+                        <span x-text="mas ? 'Menos columnas' : 'Más columnas'"></span>
+                    </button>
+                </div>
             </div>
 
-            <div class="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-700">
+            <div x-show="vista === 'ads'" x-cloak>
+                @include('livewire.dashboard.facebook.partials.tabla-ads-manager', ['tabla' => $this->tablaAds])
+            </div>
+
+            <div x-show="vista === 'compacta'" class="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-700">
                 <table class="w-full text-sm">
                     <thead class="bg-neutral-50 text-left text-xs text-zinc-500 dark:bg-neutral-800">
                         <tr>
@@ -304,7 +318,7 @@
 
             {{-- Subpestañas --}}
             <div class="flex flex-wrap gap-1 border-b border-neutral-200 dark:border-neutral-700">
-                @foreach ([['rendimiento', 'Rendimiento', true], ['fatiga', 'Fatiga', true], ['trafico', 'Tráfico', $hayTrafico], ['video', 'Video', $hayVideo]] as [$clave, $etiqueta, $visible])
+                @foreach ([['rendimiento', 'Rendimiento', true], ['ads', 'Administrador de anuncios', true], ['fatiga', 'Fatiga', true], ['trafico', 'Tráfico', $hayTrafico], ['video', 'Video', $hayVideo]] as [$clave, $etiqueta, $visible])
                     @if ($visible)
                         <button type="button" wire:key="sub-{{ $clave }}"
                             x-on:click="sub = '{{ $clave }}'; $nextTick(() => $dispatch('fb-tab-shown'))"
@@ -348,6 +362,11 @@
                         Barras: lo invertido; línea verde: mensajes de WhatsApp. Si la inversión sube y los mensajes no, el costo por mensaje se está encareciendo. Con rangos largos se agrupa por semana o mes para que se lea; en la leyenda puedes activar los resultados (todas las acciones de Meta).
                     </flux:text>
                 </div>
+            </div>
+
+            {{-- Administrador de anuncios --}}
+            <div x-show="sub === 'ads'" x-cloak>
+                @include('livewire.dashboard.facebook.partials.tabla-ads-manager', ['tabla' => $this->tablaAdsSeleccion])
             </div>
 
             {{-- Fatiga --}}

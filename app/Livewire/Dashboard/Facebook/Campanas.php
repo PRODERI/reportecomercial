@@ -4,6 +4,7 @@ namespace App\Livewire\Dashboard\Facebook;
 
 use App\Livewire\Concerns\FiltersDateRange;
 use App\Models\DataSnapshot;
+use App\Support\FacebookCampaignTable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -245,6 +246,33 @@ class Campanas extends Component
         return $this->direccion === 'asc'
             ? $filas->sortBy($clave, SORT_NATURAL | SORT_FLAG_CASE)->values()
             : $filas->sortByDesc($clave, SORT_NATURAL | SORT_FLAG_CASE)->values();
+    }
+
+    /**
+     * Tabla estilo Administrador de anuncios para la pestaña Campañas: respeta el filtro
+     * Activas/Todas de la tabla compacta.
+     *
+     * @return array<string, mixed>
+     */
+    #[Computed]
+    public function tablaAds(): array
+    {
+        $filas = $this->filasEnRango();
+
+        if ($this->filtro !== 'todas') {
+            $filas = $filas->groupBy('campana')
+                ->filter(fn (Collection $g, string $nombre) => $this->esActiva($nombre, $g))
+                ->flatten(1);
+        }
+
+        return FacebookCampaignTable::build($filas, $this->snapshot?->payload ?? []);
+    }
+
+    /** Tabla estilo Administrador de anuncios de la selección del Detalle (una campaña o el total). @return array<string, mixed> */
+    #[Computed]
+    public function tablaAdsSeleccion(): array
+    {
+        return FacebookCampaignTable::build($this->filasSeleccion(), $this->snapshot?->payload ?? []);
     }
 
     /** @return int Campañas del rango que quedan fuera del filtro actual (para el aviso "ver todas"). */
