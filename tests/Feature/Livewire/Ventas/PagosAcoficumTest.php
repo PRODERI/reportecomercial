@@ -1,6 +1,7 @@
 <?php
 
 use App\Livewire\Dashboard\Ventas\PagosAcoficum;
+use App\Models\PagosCliente;
 use App\Models\PagosVenta;
 use App\Models\User;
 use Livewire\Livewire;
@@ -71,5 +72,35 @@ it('la ruta exige sesión', function () {
 
 it('la ruta carga autenticado', function () {
     pago('a');
-    $this->get(route('ventas.pagos-acoficum'))->assertOk()->assertSee('Pagos Acoficum');
+    $this->get(route('ventas.pagos-acoficum'))->assertOk()->assertSee('Pagos reales Acoficum');
+});
+
+it('muestra el nombre y la empresa reales de los mayores clientes', function () {
+    PagosCliente::create(['id' => 'c-a', 'nombre' => 'Ana Prueba', 'empresa' => 'Empresa Demo SAS', 'city' => 'Bogotá', 'synced_at' => now()]);
+    pago('a', ['customer_id' => 'c-a', 'amount' => 500000]);
+
+    $top = Livewire::test(PagosAcoficum::class)->instance()->clientes['top'][0];
+
+    expect($top['nombre'])->toBe('Ana Prueba')->and($top['empresa'])->toBe('Empresa Demo SAS')->and($top['pct'])->toBe(100.0);
+
+    Livewire::test(PagosAcoficum::class)->call('seleccionar', 'clientes')->assertSee('Ana Prueba')->assertSee('Empresa Demo SAS');
+});
+
+it('cada pestaña muestra solo lo suyo y una pestaña inválida se ignora', function () {
+    pago('a');
+
+    Livewire::test(PagosAcoficum::class)
+        ->assertSee('Lectura rápida')->assertDontSee('Mayores clientes del rango')
+        ->call('seleccionar', 'clientes')->assertSee('Mayores clientes del rango')->assertDontSee('Lectura rápida')
+        ->call('seleccionar', 'cobro')->assertSee('Por qué fallan los pagos')
+        ->call('seleccionar', 'inexistente')->assertSet('pestana', 'cobro');
+});
+
+it('la lectura rápida resume lo importante en frases', function () {
+    pago('a', ['amount' => 300000]);
+    pago('b', ['status' => 'failed', 'amount' => 50000, 'paid_at' => null]);
+
+    $textos = collect(Livewire::test(PagosAcoficum::class)->instance()->lecturas)->pluck('texto')->implode(' ');
+
+    expect($textos)->toContain('Congreso')->toContain('1 pagos fallaron');
 });

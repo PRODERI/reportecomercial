@@ -3,6 +3,7 @@
 namespace App\Services\DataSources;
 
 use App\Contracts\DataSourceInterface;
+use App\Support\IdentityHash;
 use App\Support\SecretMasker;
 use App\Support\SourceCredentials;
 use Illuminate\Http\Client\PendingRequest;
@@ -125,6 +126,8 @@ abstract class KrayinCrmService implements DataSourceInterface
                  */
                 'fecha_venta' => $this->dateOnly($l['custom_fields']['fecha_venta'] ?? null),
                 'origen_id' => $l['source'] ?? null,
+                // Solo huellas irreversibles, para cruzar con el Portal de Pagos (ver IdentityHash).
+                'contacto' => $this->contactHashes($l),
             ])->values()->all();
 
             /**
@@ -263,6 +266,39 @@ abstract class KrayinCrmService implements DataSourceInterface
             'fecha_actualizacion' => $this->dateOnly($l['updated_at'] ?? null),
             'fecha_cierre' => $this->dateOnly($l['closed_at'] ?? null),
         ])->values()->all();
+    }
+
+    /**
+     * Huellas de los correos y teléfonos del contacto del lead. Acepta tanto
+     * listas de textos como listas de `{value, label}` (formato de Krayin).
+     *
+     * @return array{emails: array<int, string>, telefonos: array<int, string>}
+     */
+    private function contactHashes(array $lead): array
+    {
+        $contact = is_array($lead['contact'] ?? null) ? $lead['contact'] : [];
+
+        $valores = function (array $claves) use ($contact): array {
+            foreach ($claves as $clave) {
+                $raw = $contact[$clave] ?? null;
+                if ($raw === null || $raw === []) {
+                    continue;
+                }
+
+                return collect(is_array($raw) && array_is_list($raw) ? $raw : [$raw])
+                    ->map(fn ($v) => is_array($v) ? ($v['value'] ?? null) : $v)
+                    ->filter(fn ($v) => is_string($v) || is_numeric($v))
+                    ->map(fn ($v) => (string) $v)
+                    ->all();
+            }
+
+            return [];
+        };
+
+        return [
+            'emails' => collect($valores(['emails', 'email']))->map(IdentityHash::email(...))->filter()->unique()->values()->all(),
+            'telefonos' => collect($valores(['contact_numbers', 'phones', 'phone']))->map(IdentityHash::phone(...))->filter()->unique()->values()->all(),
+        ];
     }
 
     /** La API ya devuelve ISO 8601; nos quedamos solo con "YYYY-MM-DD". */

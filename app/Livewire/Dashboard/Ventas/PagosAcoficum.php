@@ -4,6 +4,7 @@ namespace App\Livewire\Dashboard\Ventas;
 
 use App\Livewire\Concerns\FiltersDateRange;
 use App\Models\DataSnapshot;
+use App\Models\PagosCliente;
 use App\Models\PagosVenta;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -11,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\On;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
@@ -37,6 +39,18 @@ class PagosAcoficum extends Component
     public ?DataSnapshot $snapshot = null;
 
     public string $moneda = 'COP';
+
+    /** Pestaña activa; va en la URL para poder compartir un enlace directo a una sección. */
+    #[Url(as: 'ver')]
+    public string $pestana = 'resumen';
+
+    public const PESTANAS = [
+        'resumen' => 'Resumen',
+        'productos' => 'Qué se paga',
+        'clientes' => 'Quién paga',
+        'cobro' => 'Cobro y pagos',
+        'ubicacion' => 'Ubicación',
+    ];
 
     private ?Collection $pagadasCache = null;
 
@@ -65,6 +79,19 @@ class PagosAcoficum extends Component
         }
 
         $this->verTodoElPeriodoPagos();
+
+        if (! array_key_exists($this->pestana, self::PESTANAS)) {
+            $this->pestana = 'resumen';
+        }
+    }
+
+    /** Cambia de pestaña. Los gráficos se vuelven a pintar porque cada pestaña trae sus propios canvas. */
+    public function seleccionar(string $pestana): void
+    {
+        if (array_key_exists($pestana, self::PESTANAS)) {
+            $this->pestana = $pestana;
+            $this->pushChartData();
+        }
     }
 
     #[On('data-refreshed')]
@@ -116,7 +143,61 @@ class PagosAcoficum extends Component
         $this->pagadasCache = null;
         unset($this->kpis, $this->estados, $this->porProducto, $this->porTipo, $this->porMetodo, $this->porPais,
             $this->porCiudad, $this->porSector, $this->porPersona, $this->fallos, $this->clientes, $this->cupones,
-            $this->facturacion, $this->tendenciaMensual, $this->tendenciaDiaria);
+            $this->facturacion, $this->tendenciaMensual, $this->tendenciaDiaria, $this->lecturas);
+    }
+
+    /**
+     * "Lectura rápida": lo más importante del rango dicho en una frase cada
+     * uno, para que quien mira no tenga que interpretar tablas y gráficos.
+     * `tono`: bien (verde), alerta (ámbar) o info (neutro).
+     *
+     * @return array<int, array{tono: string, texto: string}>
+     */
+    #[Computed]
+    public function lecturas(): array
+    {
+        $k = $this->kpis;
+        if ($k['pagos'] === 0) {
+            return [];
+        }
+
+        $d = fn (float $v) => '$'.number_format($v, 0, ',', '.');
+        $lecturas = [];
+
+        if ($k['crecimiento'] !== null) {
+            $sube = $k['crecimiento'] >= 0;
+            $lecturas[] = ['tono' => $sube ? 'bien' : 'alerta', 'texto' => 'El ingreso cobrado '.($sube ? 'subió ' : 'bajó ').number_format(abs($k['crecimiento']), 1).'% frente al período anterior de la misma duración ('.$d($k['anterior']).' → '.$d($k['ingreso']).').'];
+        }
+
+        if ($top = $this->porProducto[0] ?? null) {
+            $lecturas[] = ['tono' => 'info', 'texto' => "«{$top['nombre']}» es lo que más dinero aporta: {$d($top['ingreso'])} ({$top['pct']}% del ingreso)."];
+        }
+
+        $meses = collect($this->tendenciaMensual);
+        if ($meses->count() > 1 && $mejor = $meses->sortByDesc('ingreso')->first()) {
+            $lecturas[] = ['tono' => 'info', 'texto' => "El mejor mes fue {$mejor['label']} con {$d($mejor['ingreso'])} en {$mejor['pagos']} pagos."];
+        }
+
+        $fallidos = $this->estados['failed'] ?? null;
+        if ($fallidos && $fallidos['pagos'] > 0 && $k['aprobacion'] !== null) {
+            $lecturas[] = ['tono' => $k['aprobacion'] < 85 ? 'alerta' : 'info', 'texto' => "{$fallidos['pagos']} pagos fallaron y no se cobraron {$d($fallidos['monto'])}. La tasa de aprobación es {$k['aprobacion']}%: mira los motivos en «Cobro y pagos»."];
+        }
+
+        if ($k['clientes'] > 0) {
+            $lecturas[] = ['tono' => 'info', 'texto' => "De {$k['clientes']} clientes que pagaron, {$k['nuevos']} compraron por primera vez y {$k['recurrentes']} ya habían comprado antes."];
+        }
+
+        $c = $this->clientes;
+        if ($k['clientes'] > 10 && ($c['pctTop10'] ?? 0) > 50) {
+            $lecturas[] = ['tono' => 'alerta', 'texto' => "Los 10 clientes más grandes pesan {$c['pctTop10']}% del ingreso: perder uno afectaría bastante."];
+        }
+
+        $pendientes = collect($this->facturacion)->firstWhere('nombre', 'pending');
+        if ($pendientes && $pendientes['pagos'] > 0) {
+            $lecturas[] = ['tono' => 'alerta', 'texto' => "{$pendientes['pagos']} pagos aprobados ({$d($pendientes['ingreso'])}) tienen la factura electrónica pendiente: conviene revisarlos con contabilidad."];
+        }
+
+        return $lecturas;
     }
 
     private function pushChartData(): void
@@ -316,9 +397,9 @@ class PagosAcoficum extends Component
     }
 
     /**
-     * Concentración y recurrencia de clientes. Se muestran como "Cliente 1,
-     * 2…" a propósito: el portal no entrega datos personales y aquí no se
-     * guardan.
+     * Quién paga: los mayores clientes del rango (con nombre y empresa tal
+     * como los entrega el portal), su peso en el ingreso y cuántos compraron
+     * más de una vez.
      *
      * @return array{top: array<int, array<string, mixed>>, pctTop10: float|null, conVariasCompras: int}
      */
@@ -328,10 +409,21 @@ class PagosAcoficum extends Component
         $total = (float) $this->pagadas()->sum('amount');
         $porCliente = $this->pagadas()->whereNotNull('customer_id')->groupBy('customer_id')
             ->map(fn (Collection $g) => ['pagos' => $g->count(), 'ingreso' => (float) $g->sum('amount')])
-            ->sortByDesc('ingreso')
-            ->values();
+            ->sortByDesc('ingreso');
 
-        $top = $porCliente->take(10)->map(fn ($c, $i) => $c + ['nombre' => 'Cliente '.($i + 1), 'pct' => $total > 0 ? round($c['ingreso'] / $total * 100, 1) : 0.0])->all();
+        $topIds = $porCliente->take(15)->keys()->all();
+        $fichas = PagosCliente::query()->whereIn('id', $topIds)->get(['id', 'nombre', 'empresa', 'country', 'city'])->keyBy('id');
+
+        $top = $porCliente->take(15)->map(function (array $c, $id) use ($fichas, $total) {
+            $f = $fichas->get($id);
+
+            return $c + [
+                'nombre' => $f?->nombre ?: 'Sin nombre',
+                'empresa' => $f?->empresa,
+                'ciudad' => $f?->city,
+                'pct' => $total > 0 ? round($c['ingreso'] / $total * 100, 1) : 0.0,
+            ];
+        })->values()->all();
 
         return [
             'top' => $top,

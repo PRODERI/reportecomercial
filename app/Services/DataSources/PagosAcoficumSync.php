@@ -2,6 +2,7 @@
 
 namespace App\Services\DataSources;
 
+use App\Support\IdentityHash;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -32,7 +33,7 @@ class PagosAcoficumSync
     private const RESOURCES = [
         'ventas' => ['endpoint' => 'sales', 'table' => 'pagos_ventas', 'filters' => [], 'map' => 'mapVenta'],
         'productos' => ['endpoint' => 'products', 'table' => 'pagos_productos', 'filters' => ['include_deleted' => 'true'], 'map' => 'mapProducto'],
-        'clientes' => ['endpoint' => 'users', 'table' => 'pagos_clientes', 'filters' => [], 'map' => 'mapCliente'],
+        'clientes' => ['endpoint' => 'users', 'table' => 'pagos_clientes', 'filters' => ['include_pii' => 'true'], 'map' => 'mapCliente'],
     ];
 
     /** @return array<int, string> */
@@ -171,6 +172,14 @@ class PagosAcoficumSync
             'economic_sector' => $r['company']['economic_sector'] ?? null,
             'paying_from_abroad' => (bool) ($r['company']['paying_from_abroad'] ?? false),
             'requires_electronic_invoice' => (bool) ($r['company']['requires_electronic_invoice'] ?? false),
+            // Para mostrar quién es el cliente en los reportes.
+            'nombre' => $r['name'] ?? null,
+            'empresa' => $r['company']['business_name'] ?? null,
+            // Correo, teléfono y documento solo se guardan como huella, nunca en claro.
+            'email_hash' => IdentityHash::email($r['email'] ?? null),
+            'telefono_hash' => IdentityHash::phone($r['phone'] ?? null),
+            'documento_hash' => IdentityHash::document($r['document'] ?? null),
+            'nit_hash' => IdentityHash::document($r['company']['tax_id'] ?? null),
             'subscribed_at' => $this->date($r['subscribed_at'] ?? null),
             'api_created_at' => $this->date($r['created_at'] ?? null),
             'api_updated_at' => $this->date($r['updated_at'] ?? null),
