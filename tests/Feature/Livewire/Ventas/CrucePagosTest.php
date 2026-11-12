@@ -70,3 +70,14 @@ it('las tres pantallas de Acoficum comparten las pestañas', function () {
         $this->get(route($ruta))->assertOk()->assertSee('CRM vs. pagos')->assertSee('Pagos reales');
     }
 });
+
+it('pagina las ventas del CRM y no recorta la lista', function () {
+    snapshotCrmCruce(collect(range(1, 40))->map(fn ($i) => ventaCrmCruce($i, "sin$i@x.com"))->all());
+    PagosCliente::create(['id' => 'cx', 'email_hash' => IdentityHash::email('otro@x.com'), 'synced_at' => now()]);
+    PagosVenta::create(['id' => 'px', 'status' => 'paid', 'amount' => 1, 'currency' => 'COP', 'customer_id' => 'cx', 'paid_at' => '2026-10-11 09:00:00', 'synced_at' => now()]);
+
+    $c = Livewire::test(CrucePagos::class);
+
+    expect($c->instance()->ventasFiltradas)->toHaveCount(40);
+    $c->assertSee('Mostrando 1–15 de 40')->call('nextPage', 'ventas')->assertSee('Mostrando 16–30 de 40');
+});

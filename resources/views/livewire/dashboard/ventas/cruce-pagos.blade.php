@@ -42,6 +42,14 @@
             </flux:field>
             <flux:field class="w-40"><flux:label>Desde</flux:label><flux:input type="date" wire:model.live="desde" /></flux:field>
             <flux:field class="w-40"><flux:label>Hasta</flux:label><flux:input type="date" wire:model.live="hasta" /></flux:field>
+            <flux:field class="w-36">
+                <flux:label>Filas por tabla</flux:label>
+                <flux:select wire:model.live="porPagina">
+                    @foreach (\App\Livewire\Dashboard\Ventas\CrucePagos::FILAS_POR_PAGINA as $n)
+                        <option value="{{ $n }}">{{ $n }}</option>
+                    @endforeach
+                </flux:select>
+            </flux:field>
         </div>
         <flux:text class="-mt-3 text-xs text-zinc-500">
             Las ventas se ubican por su fecha de venta en el CRM. Un pago hecho hasta 30 días antes de esa fecha todavía cuenta como cobro de la venta.
@@ -76,14 +84,15 @@
         {{-- Por vendedor --}}
         <div class="{{ $tarjeta }}">
             <flux:heading size="lg">Por vendedor</flux:heading>
+            @php $pagVendedores = $this->paginar($this->porVendedor, 'vendedores'); @endphp
             <div class="mt-3 overflow-x-auto">
                 <table class="w-full text-left text-sm">
                     <thead class="text-xs text-zinc-500">
                         <tr><th class="py-2 pr-4">Vendedor</th><th class="pr-4 text-right">Ganadas</th><th class="pr-4 text-right">Cobradas</th><th class="pr-4 text-right">% cobrado</th><th class="pr-4 text-right">Por revisar</th><th class="pr-4 text-right">Valor en el CRM</th><th class="text-right">Cobrado en el portal</th></tr>
                     </thead>
                     <tbody>
-                        @foreach ($this->porVendedor as $v)
-                            <tr class="border-t border-neutral-200 dark:border-neutral-700" wire:key="vend-{{ $loop->index }}">
+                        @foreach ($pagVendedores as $v)
+                            <tr class="border-t border-neutral-200 dark:border-neutral-700" wire:key="vend-{{ $pagVendedores->currentPage() }}-{{ $loop->index }}">
                                 <td class="py-2 pr-4">{{ $v['nombre'] }}</td>
                                 <td class="pr-4 text-right">{{ $num($v['ganadas']) }}</td>
                                 <td class="pr-4 text-right">{{ $num($v['cobradas']) }}</td>
@@ -96,6 +105,7 @@
                     </tbody>
                 </table>
             </div>
+            <x-paginador :paginador="$pagVendedores" />
             <flux:text class="mt-2 text-xs text-zinc-500">
                 Qué parte de lo que cierra cada vendedor llega realmente como pago. Un % cobrado bajo con muchas ventas por revisar indica seguimiento de cobro pendiente o ventas registradas sin soporte de pago.
             </flux:text>
@@ -116,13 +126,14 @@
                     </flux:select>
                 </flux:field>
             </div>
+            @php $pagVentas = $this->paginar($this->ventasFiltradas, 'ventas'); @endphp
             <div class="mt-3 overflow-x-auto">
                 <table class="w-full text-left text-sm">
                     <thead class="text-xs text-zinc-500">
                         <tr><th class="py-2 pr-4">Fecha</th><th class="pr-4">Negociación</th><th class="pr-4">Vendedor</th><th class="pr-4 text-right">Valor CRM</th><th class="pr-4 text-right">Cobrado</th><th>Estado</th></tr>
                     </thead>
                     <tbody>
-                        @forelse ($this->ventasFiltradas as $l)
+                        @forelse ($pagVentas as $l)
                             <tr class="border-t border-neutral-200 dark:border-neutral-700" wire:key="venta-{{ $l['id'] }}">
                                 <td class="py-2 pr-4 whitespace-nowrap">{{ $l['fecha'] }}</td>
                                 <td class="pr-4">{{ $l['titulo'] }}</td>
@@ -137,21 +148,23 @@
                     </tbody>
                 </table>
             </div>
+            <x-paginador :paginador="$pagVentas" />
             <flux:text class="mt-2 text-xs text-zinc-500">
-                Se muestran hasta 150 ventas, las más recientes primero. Las «por revisar» son la lista de trabajo: seguimiento de cobro o verificación de que el cliente sí pagó con otros datos.
+                Las más recientes primero. Las «por revisar» son la lista de trabajo: seguimiento de cobro o verificación de que el cliente sí pagó con otros datos.
             </flux:text>
         </div>
 
         {{-- Pagos sin venta en el CRM --}}
         <div class="{{ $tarjeta }}">
             <flux:heading size="lg">Cobros sin venta en el CRM</flux:heading>
+            @php $pagSinCrm = $this->paginar($c['pagosSinCrm']['filas'], 'sincrm'); @endphp
             <div class="mt-3 overflow-x-auto">
                 <table class="w-full text-left text-sm">
                     <thead class="text-xs text-zinc-500">
                         <tr><th class="py-2 pr-4">Fecha de pago</th><th class="pr-4">Producto</th><th class="pr-4">País</th><th class="text-right">Monto</th></tr>
                     </thead>
                     <tbody>
-                        @forelse (array_slice($c['pagosSinCrm']['filas'], 0, 50) as $p)
+                        @forelse ($pagSinCrm as $p)
                             <tr class="border-t border-neutral-200 dark:border-neutral-700" wire:key="sc-{{ $p['id'] }}">
                                 <td class="py-2 pr-4 whitespace-nowrap">{{ $p['fecha'] }}</td>
                                 <td class="pr-4">{{ $p['producto'] }}</td>
@@ -164,6 +177,7 @@
                     </tbody>
                 </table>
             </div>
+            <x-paginador :paginador="$pagSinCrm" />
             <flux:text class="mt-2 text-xs text-zinc-500">
                 Pagos aprobados del rango cuyo cliente no coincide con ninguna venta ganada del CRM. Suelen ser compras directas por la web (autoservicio) o ventas que nadie registró: ayudan a medir cuánto vende el sitio sin intervención comercial.
             </flux:text>

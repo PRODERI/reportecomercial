@@ -26,8 +26,6 @@ class PagosCrmCruce
     /** Un pago hasta 30 días anterior a la fecha de venta del CRM todavía se atribuye a esa venta. */
     private const DIAS_ANTES = 30;
 
-    private const MAX_FILAS_SIN_CRM = 200;
-
     /**
      * @param  array<int, array<string, mixed>>  $ganadas  `negociaciones_ganadas` del snapshot del CRM.
      * @return array{leads: array<int, array<string, mixed>>, resumen: array<string, int|float>, pagosSinCrm: array{filas: array<int, array<string, mixed>>, total: int, montos: array<string, float>}}
@@ -165,7 +163,7 @@ class PagosCrmCruce
             ->reject(fn (PagosVenta $p) => $p->customer_id !== null && $clientesConLead->has($p->customer_id));
 
         return [
-            'filas' => $pagos->sortByDesc('paid_at')->take(self::MAX_FILAS_SIN_CRM)->map(fn (PagosVenta $p) => [
+            'filas' => $pagos->sortByDesc('paid_at')->map(fn (PagosVenta $p) => [
                 'id' => $p->id,
                 'fecha' => $p->paid_at?->toDateString(),
                 'producto' => $p->product_name ?: 'Sin producto',

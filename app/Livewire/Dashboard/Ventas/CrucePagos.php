@@ -3,6 +3,7 @@
 namespace App\Livewire\Dashboard\Ventas;
 
 use App\Livewire\Concerns\FiltersDateRange;
+use App\Livewire\Concerns\PaginatesArrays;
 use App\Models\DataSnapshot;
 use App\Models\PagosVenta;
 use App\Support\PagosCrmCruce;
@@ -24,6 +25,7 @@ use Livewire\Component;
 class CrucePagos extends Component
 {
     use FiltersDateRange;
+    use PaginatesArrays;
 
     public ?DataSnapshot $snapshot = null;
 
@@ -72,16 +74,19 @@ class CrucePagos extends Component
     public function updatedPreset(): void
     {
         $this->preset === 'todo' ? $this->verTodoElPeriodoCruce() : $this->aplicarPresetCalendario($this->preset);
+        $this->reiniciarPaginas();
         unset($this->cruce, $this->porVendedor, $this->lecturas);
     }
 
     public function updatedDesde(): void
     {
+        $this->reiniciarPaginas();
         unset($this->cruce, $this->porVendedor, $this->lecturas);
     }
 
     public function updatedHasta(): void
     {
+        $this->reiniciarPaginas();
         unset($this->cruce, $this->porVendedor, $this->lecturas);
     }
 
@@ -92,6 +97,11 @@ class CrucePagos extends Component
         return app(PagosCrmCruce::class)->calcular($this->ganadas(), $this->desde ?: '1970-01-01', $this->hasta ?: now()->toDateString());
     }
 
+    public function updatedEstado(): void
+    {
+        $this->reiniciarPaginas();
+    }
+
     /** Ventas del CRM según el filtro de estado ('revisar' = las que no se cobraron o no se encuentran en el portal). */
     #[Computed]
     public function ventasFiltradas(): array
@@ -99,7 +109,7 @@ class CrucePagos extends Component
         return collect($this->cruce['leads'])
             ->when($this->estado === 'revisar', fn ($c) => $c->whereIn('estado', ['sin_pago', 'no_registrado']))
             ->when(! in_array($this->estado, ['todas', 'revisar'], true), fn ($c) => $c->where('estado', $this->estado))
-            ->take(150)->values()->all();
+            ->values()->all();
     }
 
     /** @return array<string, string> id de vendedor → nombre */

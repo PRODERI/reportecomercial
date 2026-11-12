@@ -79,7 +79,7 @@ it('muestra el nombre y la empresa reales de los mayores clientes', function () 
     PagosCliente::create(['id' => 'c-a', 'nombre' => 'Ana Prueba', 'empresa' => 'Empresa Demo SAS', 'city' => 'Bogotá', 'synced_at' => now()]);
     pago('a', ['customer_id' => 'c-a', 'amount' => 500000]);
 
-    $top = Livewire::test(PagosAcoficum::class)->instance()->clientes['top'][0];
+    $top = Livewire::test(PagosAcoficum::class)->instance()->clientes['lista'][0];
 
     expect($top['nombre'])->toBe('Ana Prueba')->and($top['empresa'])->toBe('Empresa Demo SAS')->and($top['pct'])->toBe(100.0);
 
@@ -103,4 +103,34 @@ it('la lectura rápida resume lo importante en frases', function () {
     $textos = collect(Livewire::test(PagosAcoficum::class)->instance()->lecturas)->pluck('texto')->implode(' ');
 
     expect($textos)->toContain('Congreso')->toContain('1 pagos fallaron');
+});
+
+it('pagina las tablas de 15 en 15 por defecto y permite cambiar la cantidad', function () {
+    foreach (range(1, 40) as $i) {
+        pago("p$i", ['customer_id' => "c$i", 'product_name' => "Producto $i", 'amount' => 1000 * $i]);
+    }
+
+    $c = Livewire::test(PagosAcoficum::class)->call('seleccionar', 'productos');
+
+    expect($c->instance()->porPagina)->toBe(15)
+        ->and($c->instance()->paginar($c->instance()->porProducto, 'productos'))->toHaveCount(15)
+        ->and($c->instance()->paginar($c->instance()->porProducto, 'productos')->lastPage())->toBe(3);
+
+    $c->assertSee('Mostrando 1–15 de 40')->call('nextPage', 'productos')->assertSee('Mostrando 16–30 de 40');
+
+    $c->set('porPagina', 50)->assertSee('Mostrando 1–40 de 40');
+});
+
+it('rechaza una cantidad de filas no permitida y vuelve a 15', function () {
+    pago('a');
+
+    Livewire::test(PagosAcoficum::class)->set('porPagina', 7)->assertSet('porPagina', 15);
+});
+
+it('la lista de clientes incluye a todos, no solo a los diez primeros', function () {
+    foreach (range(1, 20) as $i) {
+        pago("p$i", ['customer_id' => "c$i"]);
+    }
+
+    expect(Livewire::test(PagosAcoficum::class)->instance()->clientes['lista'])->toHaveCount(20);
 });

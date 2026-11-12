@@ -3,6 +3,7 @@
 namespace App\Livewire\Dashboard\Ventas;
 
 use App\Livewire\Concerns\FiltersDateRange;
+use App\Livewire\Concerns\PaginatesArrays;
 use App\Models\DataSnapshot;
 use App\Models\PagosCliente;
 use App\Models\PagosVenta;
@@ -35,6 +36,7 @@ use Livewire\Component;
 class PagosAcoficum extends Component
 {
     use FiltersDateRange;
+    use PaginatesArrays;
 
     public ?DataSnapshot $snapshot = null;
 
@@ -90,6 +92,7 @@ class PagosAcoficum extends Component
     {
         if (array_key_exists($pestana, self::PESTANAS)) {
             $this->pestana = $pestana;
+            $this->reiniciarPaginas();
             $this->pushChartData();
         }
     }
@@ -141,6 +144,7 @@ class PagosAcoficum extends Component
     private function limpiar(): void
     {
         $this->pagadasCache = null;
+        $this->reiniciarPaginas();
         unset($this->kpis, $this->estados, $this->porProducto, $this->porTipo, $this->porMetodo, $this->porPais,
             $this->porCiudad, $this->porSector, $this->porPersona, $this->fallos, $this->clientes, $this->cupones,
             $this->facturacion, $this->tendenciaMensual, $this->tendenciaDiaria, $this->lecturas);
@@ -363,13 +367,13 @@ class PagosAcoficum extends Component
     #[Computed]
     public function porCiudad(): array
     {
-        return $this->agrupar(fn ($p) => $p->city ?: 'Sin dato', 10);
+        return $this->agrupar(fn ($p) => $p->city ?: 'Sin dato');
     }
 
     #[Computed]
     public function porSector(): array
     {
-        return $this->agrupar(fn ($p) => $p->economic_sector ?: 'Sin dato', 10);
+        return $this->agrupar(fn ($p) => $p->economic_sector ?: 'Sin dato');
     }
 
     #[Computed]
@@ -397,11 +401,11 @@ class PagosAcoficum extends Component
     }
 
     /**
-     * Quién paga: los mayores clientes del rango (con nombre y empresa tal
+     * Quién paga: todos los clientes del rango, del que más pagó al que menos (con nombre y empresa tal
      * como los entrega el portal), su peso en el ingreso y cuántos compraron
      * más de una vez.
      *
-     * @return array{top: array<int, array<string, mixed>>, pctTop10: float|null, conVariasCompras: int}
+     * @return array{lista: array<int, array<string, mixed>>, pctTop10: float|null, conVariasCompras: int}
      */
     #[Computed]
     public function clientes(): array
@@ -411,10 +415,11 @@ class PagosAcoficum extends Component
             ->map(fn (Collection $g) => ['pagos' => $g->count(), 'ingreso' => (float) $g->sum('amount')])
             ->sortByDesc('ingreso');
 
-        $topIds = $porCliente->take(15)->keys()->all();
-        $fichas = PagosCliente::query()->whereIn('id', $topIds)->get(['id', 'nombre', 'empresa', 'country', 'city'])->keyBy('id');
+        $fichas = collect(array_chunk($porCliente->keys()->all(), 500))
+            ->flatMap(fn (array $ids) => PagosCliente::query()->whereIn('id', $ids)->get(['id', 'nombre', 'empresa', 'country', 'city']))
+            ->keyBy('id');
 
-        $top = $porCliente->take(15)->map(function (array $c, $id) use ($fichas, $total) {
+        $lista = $porCliente->map(function (array $c, $id) use ($fichas, $total) {
             $f = $fichas->get($id);
 
             return $c + [
@@ -426,7 +431,7 @@ class PagosAcoficum extends Component
         })->values()->all();
 
         return [
-            'top' => $top,
+            'lista' => $lista,
             'pctTop10' => $total > 0 ? round($porCliente->take(10)->sum('ingreso') / $total * 100, 1) : null,
             'conVariasCompras' => $porCliente->where('pagos', '>', 1)->count(),
         ];
@@ -443,7 +448,7 @@ class PagosAcoficum extends Component
                 'ingreso' => (float) $g->sum('amount'),
                 'descuento' => (float) $g->sum('discount_amount'),
             ])
-            ->sortByDesc('pagos')->values()->take(10)->all();
+            ->sortByDesc('pagos')->values()->all();
     }
 
     /** Estado de la facturación electrónica de los pagos aprobados. */

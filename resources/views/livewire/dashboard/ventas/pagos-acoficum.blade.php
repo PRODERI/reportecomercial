@@ -50,6 +50,14 @@
                 <flux:label>Hasta</flux:label>
                 <flux:input type="date" wire:model.live="hasta" />
             </flux:field>
+            <flux:field class="w-36">
+                <flux:label>Filas por tabla</flux:label>
+                <flux:select wire:model.live="porPagina">
+                    @foreach (\App\Livewire\Dashboard\Ventas\PagosAcoficum::FILAS_POR_PAGINA as $n)
+                        <option value="{{ $n }}">{{ $n }}</option>
+                    @endforeach
+                </flux:select>
+            </flux:field>
             <flux:field class="w-32">
                 <flux:label>Moneda</flux:label>
                 <flux:select wire:model.live="moneda">
@@ -153,14 +161,15 @@
 
             <div class="{{ $tarjeta }}">
                 <flux:heading size="lg">Detalle por producto</flux:heading>
+                @php $pagProductos = $this->paginar($this->porProducto, 'productos'); @endphp
                 <div class="mt-3 overflow-x-auto">
                     <table class="w-full text-left text-sm">
                         <thead class="text-xs text-zinc-500">
                             <tr><th class="py-2 pr-4">Producto</th><th class="pr-4 text-right">Pagos</th><th class="pr-4 text-right">Clientes</th><th class="pr-4 text-right">Ticket</th><th class="pr-4 text-right">Ingreso</th><th class="text-right">% del total</th></tr>
                         </thead>
                         <tbody>
-                            @foreach ($this->porProducto as $f)
-                                <tr class="border-t border-neutral-200 dark:border-neutral-700" wire:key="prod-{{ $loop->index }}">
+                            @foreach ($pagProductos as $f)
+                                <tr class="border-t border-neutral-200 dark:border-neutral-700" wire:key="prod-{{ $pagProductos->currentPage() }}-{{ $loop->index }}">
                                     <td class="py-2 pr-4">{{ $f['nombre'] }}</td>
                                     <td class="pr-4 text-right">{{ $num($f['pagos']) }}</td>
                                     <td class="pr-4 text-right">{{ $num($f['clientes']) }}</td>
@@ -172,6 +181,7 @@
                         </tbody>
                     </table>
                 </div>
+                <x-paginador :paginador="$pagProductos" />
                 <flux:text class="mt-2 text-xs text-zinc-500">
                     Muchos pagos con ticket bajo piden revisar el precio; pocos pagos con ticket alto son candidatos a más promoción. Complementa «Productos más vendidos» del CRM con lo efectivamente cobrado.
                 </flux:text>
@@ -179,7 +189,7 @@
 
             <div class="{{ $tarjeta }}">
                 <flux:heading size="lg">Pago único vs. suscripción</flux:heading>
-                @include('livewire.dashboard.ventas.partials.pagos-tabla', ['filas' => $this->porTipo, 'titulo' => 'Modalidad'])
+                @include('livewire.dashboard.ventas.partials.pagos-tabla', ['filas' => $this->porTipo, 'nombre' => 'tipos', 'titulo' => 'Modalidad'])
                 <flux:text class="mt-2 text-xs text-zinc-500">
                     Cuánto del ingreso se paga una sola vez y cuánto se repite. La suscripción es más predecible; el pago único depende de conseguir clientes nuevos cada vez.
                 </flux:text>
@@ -190,16 +200,18 @@
                 @if ($this->cupones === [])
                     <flux:text class="mt-3 text-sm text-zinc-500">No se usaron cupones en el rango.</flux:text>
                 @else
+                    @php $pagCupones = $this->paginar($this->cupones, 'cupones'); @endphp
                     <table class="mt-3 w-full text-left text-sm">
                         <thead class="text-xs text-zinc-500"><tr><th class="py-2">Cupón</th><th class="text-right">Usos</th><th class="text-right">Ingreso</th><th class="text-right">Descuento dado</th></tr></thead>
                         <tbody>
-                            @foreach ($this->cupones as $f)
-                                <tr class="border-t border-neutral-200 dark:border-neutral-700" wire:key="cup-{{ $loop->index }}">
+                            @foreach ($pagCupones as $f)
+                                <tr class="border-t border-neutral-200 dark:border-neutral-700" wire:key="cup-{{ $pagCupones->currentPage() }}-{{ $loop->index }}">
                                     <td class="py-2">{{ $f['nombre'] }}</td><td class="text-right">{{ $num($f['pagos']) }}</td><td class="text-right">{{ $dinero($f['ingreso']) }}</td><td class="text-right">{{ $dinero($f['descuento']) }}</td>
                                 </tr>
                             @endforeach
                         </tbody>
                     </table>
+                    <x-paginador :paginador="$pagCupones" />
                 @endif
                 <flux:text class="mt-2 text-xs text-zinc-500">
                     Qué cupones realmente generan ventas y cuánto cuesta cada uno en descuento. Descuento total del rango: {{ $dinero($k['descuentos']) }}.
@@ -209,7 +221,7 @@
 
         {{-- ============ QUIÉN PAGA ============ --}}
         @if ($pestana === 'clientes')
-            @php $c = $this->clientes; @endphp
+            @php $c = $this->clientes; $pagClientes = $this->paginar($c['lista'], 'clientes'); @endphp
             <flux:text class="-mt-2 text-sm text-zinc-500">¿Quiénes son los clientes, cuántos son nuevos y de quién dependemos?</flux:text>
 
             <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -231,9 +243,9 @@
                             <tr><th class="py-2 pr-4">#</th><th class="pr-4">Cliente</th><th class="pr-4">Empresa</th><th class="pr-4">Ciudad</th><th class="pr-4 text-right">Pagos</th><th class="pr-4 text-right">Ingreso</th><th class="text-right">% del total</th></tr>
                         </thead>
                         <tbody>
-                            @foreach ($c['top'] as $f)
-                                <tr class="border-t border-neutral-200 dark:border-neutral-700" wire:key="cli-{{ $loop->index }}">
-                                    <td class="py-2 pr-4 text-zinc-500">{{ $loop->iteration }}</td>
+                            @foreach ($pagClientes as $f)
+                                <tr class="border-t border-neutral-200 dark:border-neutral-700" wire:key="cli-{{ $pagClientes->currentPage() }}-{{ $loop->index }}">
+                                    <td class="py-2 pr-4 text-zinc-500">{{ $pagClientes->firstItem() + $loop->index }}</td>
                                     <td class="pr-4 font-medium">{{ $f['nombre'] }}</td>
                                     <td class="pr-4">{{ $f['empresa'] ?: '—' }}</td>
                                     <td class="pr-4">{{ $f['ciudad'] ?: '—' }}</td>
@@ -245,20 +257,21 @@
                         </tbody>
                     </table>
                 </div>
+                <x-paginador :paginador="$pagClientes" />
                 <flux:text class="mt-2 text-xs text-zinc-500">
-                    Los 15 clientes que más dinero pagaron en el rango. Útil para atención personalizada y para detectar compras corporativas. Si ves «Sin nombre», ejecuta la recarga completa de pagos para traer los nombres.
+                    Todos los clientes que pagaron en el rango, del que más dinero aportó al que menos. Útil para atención personalizada y para detectar compras corporativas. Si ves «Sin nombre», ejecuta la recarga completa de pagos para traer los nombres.
                 </flux:text>
             </div>
 
             <div class="grid gap-4 lg:grid-cols-2">
                 <div class="{{ $tarjeta }}">
                     <flux:heading size="lg">Sector económico</flux:heading>
-                    @include('livewire.dashboard.ventas.partials.pagos-tabla', ['filas' => $this->porSector, 'titulo' => 'Sector'])
+                    @include('livewire.dashboard.ventas.partials.pagos-tabla', ['filas' => $this->porSector, 'nombre' => 'sectores', 'titulo' => 'Sector'])
                     <flux:text class="mt-2 text-xs text-zinc-500">A qué sectores pertenecen quienes pagan: dónde ya hay tracción y qué sectores faltan por atender.</flux:text>
                 </div>
                 <div class="{{ $tarjeta }}">
                     <flux:heading size="lg">Persona natural vs. jurídica</flux:heading>
-                    @include('livewire.dashboard.ventas.partials.pagos-tabla', ['filas' => $this->porPersona, 'titulo' => 'Tipo'])
+                    @include('livewire.dashboard.ventas.partials.pagos-tabla', ['filas' => $this->porPersona, 'nombre' => 'personas', 'titulo' => 'Tipo'])
                     <flux:text class="mt-2 text-xs text-zinc-500">Si compran más personas o empresas. Cambia el mensaje, el precio y la forma de venta (individual frente a corporativa).</flux:text>
                 </div>
             </div>
@@ -304,16 +317,18 @@
                     @if ($this->fallos === [])
                         <flux:text class="mt-3 text-sm text-zinc-500">No hubo pagos fallidos en el rango.</flux:text>
                     @else
+                        @php $pagFallos = $this->paginar($this->fallos, 'fallos'); @endphp
                         <table class="mt-3 w-full text-left text-sm">
                             <thead class="text-xs text-zinc-500"><tr><th class="py-2">Motivo</th><th class="text-right">Pagos</th><th class="text-right">Monto no cobrado</th></tr></thead>
                             <tbody>
-                                @foreach ($this->fallos as $f)
-                                    <tr class="border-t border-neutral-200 dark:border-neutral-700" wire:key="fal-{{ $loop->index }}">
+                                @foreach ($pagFallos as $f)
+                                    <tr class="border-t border-neutral-200 dark:border-neutral-700" wire:key="fal-{{ $pagFallos->currentPage() }}-{{ $loop->index }}">
                                         <td class="py-2">{{ $f['motivo'] }}</td><td class="text-right">{{ $num($f['pagos']) }}</td><td class="text-right">{{ $dinero($f['monto']) }}</td>
                                     </tr>
                                 @endforeach
                             </tbody>
                         </table>
+                        <x-paginador :paginador="$pagFallos" />
                     @endif
                     <flux:text class="mt-2 text-xs text-zinc-500">Los motivos más frecuentes indican qué acción de recuperación priorizar (fondos, rechazo del banco, errores del medio de pago).</flux:text>
                 </div>
@@ -327,7 +342,7 @@
                 </div>
                 <div class="{{ $tarjeta }}">
                     <flux:heading size="lg">Facturación electrónica</flux:heading>
-                    @include('livewire.dashboard.ventas.partials.pagos-tabla', ['filas' => $this->facturacion, 'titulo' => 'Estado ante la DIAN'])
+                    @include('livewire.dashboard.ventas.partials.pagos-tabla', ['filas' => $this->facturacion, 'nombre' => 'facturacion', 'titulo' => 'Estado ante la DIAN'])
                     <flux:text class="mt-2 text-xs text-zinc-500">Estado de la factura de los pagos aprobados. Los pendientes son ingreso ya cobrado cuya factura aún no se confirmó: revisar con contabilidad.</flux:text>
                 </div>
             </div>
@@ -345,7 +360,7 @@
 
             <div class="{{ $tarjeta }}">
                 <flux:heading size="lg">Ciudades principales</flux:heading>
-                @include('livewire.dashboard.ventas.partials.pagos-tabla', ['filas' => $this->porCiudad, 'titulo' => 'Ciudad'])
+                @include('livewire.dashboard.ventas.partials.pagos-tabla', ['filas' => $this->porCiudad, 'nombre' => 'ciudades', 'titulo' => 'Ciudad'])
                 <flux:text class="mt-2 text-xs text-zinc-500">Las 10 ciudades con más ingreso: sirve para segmentar la pauta y elegir sedes de eventos presenciales.</flux:text>
             </div>
         @endif
