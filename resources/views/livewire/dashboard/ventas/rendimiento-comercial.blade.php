@@ -12,6 +12,10 @@
         }
     </style>
 
+    @if ($source === 'crm_acoficum')
+        <x-pestanas-acoficum />
+    @endif
+
     <div class="flex items-start justify-between gap-4">
         <div>
             <flux:heading size="xl">Ventas — {{ $this->titulo }}</flux:heading>

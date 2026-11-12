@@ -10,6 +10,7 @@ use App\Livewire\Dashboard\Ga4\Resumen as Ga4Resumen;
 use App\Livewire\Dashboard\Ga4\TopPaginas;
 use App\Livewire\Dashboard\Landing;
 use App\Livewire\Dashboard\Users\Index as UsersIndex;
+use App\Livewire\Dashboard\Ventas\CrucePagos;
 use App\Livewire\Dashboard\Ventas\PagosAcoficum;
 use App\Livewire\Dashboard\Ventas\RendimientoComercial;
 use App\Livewire\Dashboard\Ventas\Vendedores;
@@ -35,6 +36,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('ventas/rendimiento-comercial', RendimientoComercial::class)->name('ventas.rendimiento-comercial');
     Route::get('ventas/vendedores', Vendedores::class)->name('ventas.vendedores');
     Route::get('ventas/pagos-acoficum', PagosAcoficum::class)->name('ventas.pagos-acoficum');
+    Route::get('ventas/cruce-pagos', CrucePagos::class)->name('ventas.cruce-pagos');
     // Proderi: mismos componentes que Acoficum; el default `source` de la ruta
     // decide qué fuente (y por tanto qué snapshots) leen.
     Route::get('proderi/facebook/resumen', FacebookResumen::class)->defaults('source', 'facebook_proderi')->name('proderi.facebook.resumen');

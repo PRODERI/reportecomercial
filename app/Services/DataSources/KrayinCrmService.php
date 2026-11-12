@@ -269,10 +269,10 @@ abstract class KrayinCrmService implements DataSourceInterface
     }
 
     /**
-     * Huellas de los correos y teléfonos del contacto del lead. Acepta tanto
+     * Huellas de los correos, teléfonos y documento del contacto del lead. Acepta tanto
      * listas de textos como listas de `{value, label}` (formato de Krayin).
      *
-     * @return array{emails: array<int, string>, telefonos: array<int, string>}
+     * @return array{emails: array<int, string>, telefonos: array<int, string>, documentos: array<int, string>}
      */
     private function contactHashes(array $lead): array
     {
@@ -298,6 +298,7 @@ abstract class KrayinCrmService implements DataSourceInterface
         return [
             'emails' => collect($valores(['emails', 'email']))->map(IdentityHash::email(...))->filter()->unique()->values()->all(),
             'telefonos' => collect($valores(['contact_numbers', 'phones', 'phone']))->map(IdentityHash::phone(...))->filter()->unique()->values()->all(),
+            'documentos' => collect($valores(['document_number']))->map(IdentityHash::document(...))->filter()->unique()->values()->all(),
         ];
     }
 

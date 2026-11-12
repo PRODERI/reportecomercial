@@ -1,4 +1,6 @@
 <div class="flex flex-col gap-6">
+    <x-pestanas-acoficum />
+
     <div>
         <flux:heading size="xl">Ventas — Pagos reales Acoficum</flux:heading>
         <flux:text class="mt-1 text-zinc-500">

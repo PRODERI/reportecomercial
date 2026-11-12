@@ -9,14 +9,14 @@ use Illuminate\Support\Carbon;
 /**
  * Cruza las negociaciones ganadas del CRM con los pagos aprobados del Portal
  * de Pagos. El vínculo es el contacto: un cliente del portal y un lead del CRM
- * son la misma persona si comparten la huella de algún correo o teléfono (ver
+ * son la misma persona si comparten la huella de algún correo, teléfono o documento (cédula o NIT) (ver
  * `IdentityHash`; no se manejan datos personales en claro).
  *
  * Estados de cada venta del CRM:
  *  - `cobrada`        el contacto tiene al menos un pago aprobado desde 30 días antes de la venta.
  *  - `sin_pago`       el contacto existe en el portal pero no ha pagado.
- *  - `no_registrado`  ningún cliente del portal coincide con su correo o teléfono.
- *  - `sin_contacto`   el lead no trae correo ni teléfono, así que no se puede cruzar.
+ *  - `no_registrado`  ningún cliente del portal coincide con su correo, teléfono o documento.
+ *  - `sin_contacto`   el lead no trae correo, teléfono ni documento, así que no se puede cruzar.
  *
  * Es un cruce por contacto, no por pago: si una persona compra para otra, o
  * usa otro correo al pagar, aparecerá como `no_registrado`.
@@ -73,7 +73,7 @@ class PagosCrmCruce
         $indice = [];
 
         foreach ($ganadas as $g) {
-            foreach (array_merge($g['contacto']['emails'] ?? [], $g['contacto']['telefonos'] ?? []) as $huella) {
+            foreach (array_merge($g['contacto']['emails'] ?? [], $g['contacto']['telefonos'] ?? [], $g['contacto']['documentos'] ?? []) as $huella) {
                 $indice[$huella][] = (string) $g['id'];
             }
         }
@@ -97,10 +97,11 @@ class PagosCrmCruce
         $porLead = [];
 
         PagosCliente::query()
-            ->where(fn ($q) => $q->whereIn('email_hash', $huellas)->orWhereIn('telefono_hash', $huellas))
-            ->get(['id', 'email_hash', 'telefono_hash'])
+            ->where(fn ($q) => $q->whereIn('email_hash', $huellas)->orWhereIn('telefono_hash', $huellas)
+                ->orWhereIn('documento_hash', $huellas)->orWhereIn('nit_hash', $huellas))
+            ->get(['id', 'email_hash', 'telefono_hash', 'documento_hash', 'nit_hash'])
             ->each(function (PagosCliente $c) use ($indice, &$porLead) {
-                foreach (array_filter([$c->email_hash, $c->telefono_hash]) as $huella) {
+                foreach (array_filter([$c->email_hash, $c->telefono_hash, $c->documento_hash, $c->nit_hash]) as $huella) {
                     foreach ($indice[$huella] ?? [] as $leadId) {
                         $porLead[$leadId][$c->id] = $c->id;
                     }
@@ -117,7 +118,7 @@ class PagosCrmCruce
      */
     private function evaluarLead(array $g, array $clientes): array
     {
-        $tieneContacto = ($g['contacto']['emails'] ?? []) !== [] || ($g['contacto']['telefonos'] ?? []) !== [];
+        $tieneContacto = ($g['contacto']['emails'] ?? []) !== [] || ($g['contacto']['telefonos'] ?? []) !== [] || ($g['contacto']['documentos'] ?? []) !== [];
         $cobrado = 0.0;
         $pagos = 0;
 

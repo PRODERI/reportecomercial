@@ -221,3 +221,32 @@ it('reports invalid config without making any request', function () {
     $result = $service->extract('2026-01-01', '2026-01-31');
     expect($result['status'])->toBe('error');
 });
+
+it('guarda solo huellas del contacto de las ganadas, nunca correo, teléfono ni documento en claro', function () {
+    Http::fake(function ($request) {
+        $won = ($request['stage_code'] ?? null) === 'won';
+
+        return Http::response([
+            'data' => $won ? [[
+                'id' => 1, 'title' => 'Won', 'value' => 100, 'owner' => ['id' => 1, 'name' => 'A'], 'source' => 'WEB', 'products' => [],
+                'contact' => [
+                    'id' => 9, 'name' => 'Cliente Demo',
+                    'emails' => [['label' => 'work', 'value' => 'Cliente@Demo.com']],
+                    'phones' => [['label' => 'work', 'value' => '+57 300 123 4567']],
+                    'document_number' => '52.267.667',
+                ],
+            ]] : [],
+            'meta' => ['current_page' => 1, 'last_page' => 1],
+        ]);
+    });
+
+    $result = (new CrmAcoficumService)->extract('2026-01-01', '2026-01-31');
+    $contacto = $result['data']['negociaciones_ganadas'][0]['contacto'];
+
+    expect($contacto['emails'])->toBe([\App\Support\IdentityHash::email('cliente@demo.com')])
+        ->and($contacto['telefonos'])->toBe([\App\Support\IdentityHash::phone('3001234567')])
+        ->and($contacto['documentos'])->toBe([\App\Support\IdentityHash::document('52267667')]);
+
+    $json = json_encode($result['data']);
+    expect($json)->not->toContain('demo.com')->not->toContain('3001234567')->not->toContain('52267667')->not->toContain('Cliente Demo');
+});

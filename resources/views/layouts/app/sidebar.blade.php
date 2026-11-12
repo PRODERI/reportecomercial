@@ -21,7 +21,7 @@
                      Cada fuente sigue apareciendo solo si está activa en
                      config/sources.php (env SOURCE_*_ENABLED). --}}
                 @if (config('sources.facebook_ads.enabled') || config('sources.ga4.enabled') || config('sources.crm_acoficum.enabled') || config('sources.pagos_acoficum.enabled'))
-                    <x-sidebar-accordion key="grupo-acoficum" :label="__('Acoficum')" :active="request()->routeIs('facebook.*', 'ga4.*', 'ventas.rendimiento-comercial', 'ventas.vendedores', 'ventas.pagos-acoficum')">
+                    <x-sidebar-accordion key="grupo-acoficum" :label="__('Acoficum')" :active="request()->routeIs('facebook.*', 'ga4.*', 'ventas.rendimiento-comercial', 'ventas.vendedores', 'ventas.pagos-acoficum', 'ventas.cruce-pagos')">
                         @if (config('sources.facebook_ads.enabled'))
                             <x-sidebar-accordion inner key="acoficum-facebook" :label="__('Facebook')" :active="request()->routeIs('facebook.*')">
                                 <flux:sidebar.group class="grid">
@@ -58,17 +58,17 @@
                         @endif
 
                         @if (config('sources.crm_acoficum.enabled') || config('sources.pagos_acoficum.enabled'))
-                            <x-sidebar-accordion inner key="acoficum-ventas" :label="__('Ventas')" :active="request()->routeIs('ventas.rendimiento-comercial', 'ventas.vendedores', 'ventas.pagos-acoficum')">
+                            <x-sidebar-accordion inner key="acoficum-ventas" :label="__('Ventas')" :active="request()->routeIs('ventas.rendimiento-comercial', 'ventas.vendedores', 'ventas.pagos-acoficum', 'ventas.cruce-pagos')">
                                 <flux:sidebar.group class="grid">
                                     @if (config('sources.crm_acoficum.enabled'))
-                                        <flux:sidebar.item :href="route('ventas.rendimiento-comercial')" :current="request()->routeIs('ventas.rendimiento-comercial')" wire:navigate>
+                                        <flux:sidebar.item :href="route('ventas.rendimiento-comercial')" :current="request()->routeIs('ventas.rendimiento-comercial', 'ventas.pagos-acoficum', 'ventas.cruce-pagos')" wire:navigate>
                                             {{ __('Rendimiento Acoficum') }}
                                         </flux:sidebar.item>
                                         <flux:sidebar.item :href="route('ventas.vendedores')" :current="request()->routeIs('ventas.vendedores')" wire:navigate>
                                             {{ __('Por Vendedor') }}
                                         </flux:sidebar.item>
                                     @endif
-                                    @if (config('sources.pagos_acoficum.enabled'))
+                                    @if (! config('sources.crm_acoficum.enabled') && config('sources.pagos_acoficum.enabled'))
                                         <flux:sidebar.item :href="route('ventas.pagos-acoficum')" :current="request()->routeIs('ventas.pagos-acoficum')" wire:navigate>
                                             {{ __('Pagos reales') }}
                                         </flux:sidebar.item>
