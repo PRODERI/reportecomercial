@@ -416,7 +416,7 @@ class PagosAcoficum extends Component
             ->sortByDesc('ingreso');
 
         $fichas = collect(array_chunk($porCliente->keys()->all(), 500))
-            ->flatMap(fn (array $ids) => PagosCliente::query()->whereIn('id', $ids)->get(['id', 'nombre', 'empresa', 'country', 'city']))
+            ->flatMap(fn (array $ids) => PagosCliente::query()->whereIn('id', $ids)->get(['id', 'nombre', 'empresa', 'documento', 'nit', 'country', 'city']))
             ->keyBy('id');
 
         $lista = $porCliente->map(function (array $c, $id) use ($fichas, $total) {
@@ -425,6 +425,7 @@ class PagosAcoficum extends Component
             return $c + [
                 'nombre' => $f?->nombre ?: 'Sin nombre',
                 'empresa' => $f?->empresa,
+                'identificacion' => $f?->documento ?: $f?->nit,
                 'ciudad' => $f?->city,
                 'pct' => $total > 0 ? round($c['ingreso'] / $total * 100, 1) : 0.0,
             ];

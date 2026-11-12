@@ -240,13 +240,14 @@
                 <div class="mt-3 overflow-x-auto">
                     <table class="w-full text-left text-sm">
                         <thead class="text-xs text-zinc-500">
-                            <tr><th class="py-2 pr-4">#</th><th class="pr-4">Cliente</th><th class="pr-4">Empresa</th><th class="pr-4">Ciudad</th><th class="pr-4 text-right">Pagos</th><th class="pr-4 text-right">Ingreso</th><th class="text-right">% del total</th></tr>
+                            <tr><th class="py-2 pr-4">#</th><th class="pr-4">Cliente</th><th class="pr-4">Identificación</th><th class="pr-4">Empresa</th><th class="pr-4">Ciudad</th><th class="pr-4 text-right">Pagos</th><th class="pr-4 text-right">Ingreso</th><th class="text-right">% del total</th></tr>
                         </thead>
                         <tbody>
                             @foreach ($pagClientes as $f)
                                 <tr class="border-t border-neutral-200 dark:border-neutral-700" wire:key="cli-{{ $pagClientes->currentPage() }}-{{ $loop->index }}">
                                     <td class="py-2 pr-4 text-zinc-500">{{ $pagClientes->firstItem() + $loop->index }}</td>
                                     <td class="pr-4 font-medium">{{ $f['nombre'] }}</td>
+                                    <td class="pr-4 whitespace-nowrap">{{ $f['identificacion'] ?: '—' }}</td>
                                     <td class="pr-4">{{ $f['empresa'] ?: '—' }}</td>
                                     <td class="pr-4">{{ $f['ciudad'] ?: '—' }}</td>
                                     <td class="pr-4 text-right">{{ $num($f['pagos']) }}</td>

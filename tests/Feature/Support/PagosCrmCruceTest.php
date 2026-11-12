@@ -84,3 +84,43 @@ it('no mezcla monedas: un pago en otra moneda no cuenta como cobro de la venta',
 
     expect($r['leads'][0]['estado'])->toBe('sin_pago')->and($r['resumen']['cobrado'])->toBe(0.0);
 });
+
+it('enlaza por la referencia de ePayco aunque el contacto no coincida, y distingue las migradas de Bitrix', function () {
+    pagoPortal('p1', 'c-otro', ['reference' => '393391387', 'amount' => 238000]);
+    pagoPortal('p2', 'c-otro2', ['reference' => '555', 'status' => 'failed']);
+
+    $r = (new PagosCrmCruce)->calcular([
+        ganada(1, ['otro@x.com'], [], ['ref_epayco' => '393391387', 'migrada_bitrix' => true]),
+        ganada(2, ['x@x.com'], [], ['ref_epayco' => '555']),
+        ganada(3, [], [], ['ref_epayco' => '999']),
+    ], '2026-10-01', '2026-10-31');
+
+    $porId = collect($r['leads'])->keyBy('id');
+
+    expect($porId[1]['estado'])->toBe('cobrada')
+        ->and($porId[1]['metodo'])->toBe('referencia')
+        ->and($porId[1]['migrada'])->toBeTrue()
+        ->and($porId[1]['cobrado'])->toBe(238000.0)
+        ->and($porId[2]['estado'])->toBe('sin_pago')
+        ->and($porId[3]['estado'])->toBe('sin_contacto')
+        ->and($r['resumen']['por_referencia'])->toBe(2);
+});
+
+it('un pago ligado por referencia a una venta no aparece como cobro sin venta en el CRM', function () {
+    pagoPortal('p1', 'c-x', ['reference' => '777']);
+    pagoPortal('p2', 'c-y', ['reference' => '888']);
+
+    $r = (new PagosCrmCruce)->calcular([ganada(1, [], [], ['ref_epayco' => '777'])], '2026-10-01', '2026-10-31');
+
+    expect(collect($r['pagosSinCrm']['filas'])->pluck('id')->all())->toBe(['p2']);
+});
+
+it('resume por separado un conjunto de ventas', function () {
+    $svc = new PagosCrmCruce;
+    $r = $svc->resumir([
+        ['estado' => 'cobrada', 'metodo' => 'referencia', 'valor' => 100.0, 'cobrado' => 100.0],
+        ['estado' => 'sin_pago', 'metodo' => 'contacto', 'valor' => 50.0, 'cobrado' => 0.0],
+    ]);
+
+    expect($r)->toMatchArray(['ganadas' => 2, 'cobradas' => 1, 'sin_pago' => 1, 'por_referencia' => 1, 'valor_crm' => 150.0, 'cobrado' => 100.0]);
+});

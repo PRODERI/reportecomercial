@@ -81,3 +81,27 @@ it('pagina las ventas del CRM y no recorta la lista', function () {
     expect($c->instance()->ventasFiltradas)->toHaveCount(40);
     $c->assertSee('Mostrando 1–15 de 40')->call('nextPage', 'ventas')->assertSee('Mostrando 16–30 de 40');
 });
+
+it('por defecto muestra las ventas nuevas y permite ver las migradas de Bitrix, comparándolas siempre', function () {
+    snapshotCrmCruce([
+        ventaCrmCruce(1, 'nueva@x.com'),
+        ventaCrmCruce(2, 'vieja1@x.com', ['migrada_bitrix' => true]),
+        ventaCrmCruce(3, 'vieja2@x.com', ['migrada_bitrix' => true]),
+    ]);
+    PagosCliente::create(['id' => 'cx', 'email_hash' => IdentityHash::email('otro@x.com'), 'synced_at' => now()]);
+    PagosVenta::create(['id' => 'px', 'status' => 'paid', 'amount' => 1, 'currency' => 'COP', 'customer_id' => 'cx', 'paid_at' => '2026-10-11 09:00:00', 'synced_at' => now()]);
+
+    $c = Livewire::test(CrucePagos::class)->assertSet('origen', 'nuevas');
+
+    expect($c->instance()->cruce['resumen']['ganadas'])->toBe(1)
+        ->and($c->instance()->comparativo['nuevas']['ganadas'])->toBe(1)
+        ->and($c->instance()->comparativo['migradas']['ganadas'])->toBe(2);
+
+    $c->set('origen', 'migradas');
+    expect($c->instance()->cruce['resumen']['ganadas'])->toBe(2);
+
+    $c->set('origen', 'todas');
+    expect($c->instance()->cruce['resumen']['ganadas'])->toBe(3);
+
+    $c->set('origen', 'invalido')->assertSet('origen', 'nuevas');
+});

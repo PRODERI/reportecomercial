@@ -222,31 +222,41 @@ it('reports invalid config without making any request', function () {
     expect($result['status'])->toBe('error');
 });
 
-it('guarda solo huellas del contacto de las ganadas, nunca correo, teléfono ni documento en claro', function () {
+it('guarda correo y teléfono solo como huellas y deja el cliente identificable en las ganadas', function () {
     Http::fake(function ($request) {
         $won = ($request['stage_code'] ?? null) === 'won';
 
         return Http::response([
             'data' => $won ? [[
                 'id' => 1, 'title' => 'Won', 'value' => 100, 'owner' => ['id' => 1, 'name' => 'A'], 'source' => 'WEB', 'products' => [],
+                'custom_fields' => ['ref_epayco' => ' 393-391.387 ', 'bitrix_deal_id' => '4521'],
                 'contact' => [
                     'id' => 9, 'name' => 'Cliente Demo',
                     'emails' => [['label' => 'work', 'value' => 'Cliente@Demo.com']],
                     'phones' => [['label' => 'work', 'value' => '+57 300 123 4567']],
                     'document_number' => '52.267.667',
+                    'organization' => ['id' => 3, 'name' => 'Empresa Demo'],
                 ],
+            ], [
+                'id' => 2, 'title' => 'Nueva', 'value' => 50, 'owner' => ['id' => 1, 'name' => 'A'], 'source' => 'WEB', 'products' => [], 'custom_fields' => [],
             ]] : [],
             'meta' => ['current_page' => 1, 'last_page' => 1],
         ]);
     });
 
     $result = (new CrmAcoficumService)->extract('2026-01-01', '2026-01-31');
-    $contacto = $result['data']['negociaciones_ganadas'][0]['contacto'];
+    [$migrada, $nueva] = $result['data']['negociaciones_ganadas'];
 
-    expect($contacto['emails'])->toBe([\App\Support\IdentityHash::email('cliente@demo.com')])
-        ->and($contacto['telefonos'])->toBe([\App\Support\IdentityHash::phone('3001234567')])
-        ->and($contacto['documentos'])->toBe([\App\Support\IdentityHash::document('52267667')]);
+    expect($migrada['contacto']['emails'])->toBe([\App\Support\IdentityHash::email('cliente@demo.com')])
+        ->and($migrada['contacto']['telefonos'])->toBe([\App\Support\IdentityHash::phone('3001234567')])
+        ->and($migrada['contacto']['documentos'])->toBe([\App\Support\IdentityHash::document('52267667')])
+        ->and($migrada['cliente'])->toBe(['nombre' => 'Cliente Demo', 'documento' => '52.267.667', 'empresa' => 'Empresa Demo'])
+        ->and($migrada['ref_epayco'])->toBe('393391387')
+        ->and($migrada['migrada_bitrix'])->toBeTrue()
+        ->and($nueva['ref_epayco'])->toBeNull()
+        ->and($nueva['migrada_bitrix'])->toBeFalse();
 
+    // El correo y el teléfono nunca quedan en claro en el snapshot.
     $json = json_encode($result['data']);
-    expect($json)->not->toContain('demo.com')->not->toContain('3001234567')->not->toContain('52267667')->not->toContain('Cliente Demo');
+    expect($json)->not->toContain('demo.com')->not->toContain('3001234567');
 });

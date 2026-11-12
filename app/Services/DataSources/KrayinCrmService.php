@@ -126,8 +126,18 @@ abstract class KrayinCrmService implements DataSourceInterface
                  */
                 'fecha_venta' => $this->dateOnly($l['custom_fields']['fecha_venta'] ?? null),
                 'origen_id' => $l['source'] ?? null,
-                // Solo huellas irreversibles, para cruzar con el Portal de Pagos (ver IdentityHash).
+                // Correo y teléfono solo como huellas irreversibles, para cruzar con el Portal de Pagos (ver IdentityHash).
                 'contacto' => $this->contactHashes($l),
+                // Referencia de pago de ePayco: enlaza la venta con su pago en el Portal de Pagos (coincide con `reference`).
+                'ref_epayco' => $this->normalizeRef($l['custom_fields']['ref_epayco'] ?? null),
+                // Viene del CRM anterior (Bitrix24): se hizo en gran parte cuando el portal de pagos no operaba.
+                'migrada_bitrix' => filled($l['custom_fields']['bitrix_deal_id'] ?? null),
+                // Para identificar a quién se le vendió en el cruce con pagos (solo en las ganadas).
+                'cliente' => [
+                    'nombre' => $l['contact']['name'] ?? null,
+                    'documento' => $l['contact']['document_number'] ?? null,
+                    'empresa' => $l['contact']['organization']['name'] ?? null,
+                ],
             ])->values()->all();
 
             /**
@@ -300,6 +310,14 @@ abstract class KrayinCrmService implements DataSourceInterface
             'telefonos' => collect($valores(['contact_numbers', 'phones', 'phone']))->map(IdentityHash::phone(...))->filter()->unique()->values()->all(),
             'documentos' => collect($valores(['document_number']))->map(IdentityHash::document(...))->filter()->unique()->values()->all(),
         ];
+    }
+
+    /** Referencia en mayúsculas y sin separadores, igual que la guarda el portal; null si viene vacía. */
+    private function normalizeRef(mixed $raw): ?string
+    {
+        $ref = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) $raw));
+
+        return $ref === '' ? null : $ref;
     }
 
     /** La API ya devuelve ISO 8601; nos quedamos solo con "YYYY-MM-DD". */

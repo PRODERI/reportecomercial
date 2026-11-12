@@ -7,6 +7,7 @@ use App\Livewire\Concerns\PaginatesArrays;
 use App\Models\DataSnapshot;
 use App\Models\PagosVenta;
 use App\Support\PagosCrmCruce;
+use Illuminate\Support\Carbon;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\On;
@@ -32,6 +33,12 @@ class CrucePagos extends Component
     /** Filtro de la tabla de ventas: todas | sin_pago | no_registrado | cobrada | sin_contacto. */
     public string $estado = 'revisar';
 
+    /**
+     * Origen de las ventas que se muestran: `nuevas` (registradas en Krayin), `migradas`
+     * (traídas de Bitrix, hechas en gran parte cuando el portal no operaba) o `todas`.
+     */
+    public string $origen = 'nuevas';
+
     private ?array $ganadasCache = null;
 
     public function mount(): void
@@ -45,7 +52,8 @@ class CrucePagos extends Component
     {
         $this->snapshot = DataSnapshot::latestForSource('crm_acoficum')->first();
         $this->ganadasCache = null;
-        unset($this->cruce, $this->porVendedor, $this->lecturas);
+        unset($this->cruceCompleto, $this->cruce, $this->comparativo, $this->porVendedor, $this->lecturas, $this->graficos);
+        $this->pushChartData();
     }
 
     /** @return array<int, array<string, mixed>> */
@@ -75,26 +83,78 @@ class CrucePagos extends Component
     {
         $this->preset === 'todo' ? $this->verTodoElPeriodoCruce() : $this->aplicarPresetCalendario($this->preset);
         $this->reiniciarPaginas();
-        unset($this->cruce, $this->porVendedor, $this->lecturas);
+        unset($this->cruceCompleto, $this->cruce, $this->comparativo, $this->porVendedor, $this->lecturas, $this->graficos);
+        $this->pushChartData();
     }
 
     public function updatedDesde(): void
     {
         $this->reiniciarPaginas();
-        unset($this->cruce, $this->porVendedor, $this->lecturas);
+        unset($this->cruceCompleto, $this->cruce, $this->comparativo, $this->porVendedor, $this->lecturas, $this->graficos);
+        $this->pushChartData();
     }
 
     public function updatedHasta(): void
     {
         $this->reiniciarPaginas();
-        unset($this->cruce, $this->porVendedor, $this->lecturas);
+        unset($this->cruceCompleto, $this->cruce, $this->comparativo, $this->porVendedor, $this->lecturas, $this->graficos);
+        $this->pushChartData();
+    }
+
+    /** Cruce de todas las ventas del rango, sin filtrar por origen. */
+    #[Computed]
+    public function cruceCompleto(): array
+    {
+        return app(PagosCrmCruce::class)->calcular($this->ganadas(), $this->desde ?: '1970-01-01', $this->hasta ?: now()->toDateString());
     }
 
     /** @return array{leads: array<int, array<string, mixed>>, resumen: array<string, int|float>, pagosSinCrm: array<string, mixed>} */
     #[Computed]
     public function cruce(): array
     {
-        return app(PagosCrmCruce::class)->calcular($this->ganadas(), $this->desde ?: '1970-01-01', $this->hasta ?: now()->toDateString());
+        $completo = $this->cruceCompleto;
+        $leads = collect($completo['leads'])
+            ->when($this->origen === 'nuevas', fn ($c) => $c->where('migrada', false))
+            ->when($this->origen === 'migradas', fn ($c) => $c->where('migrada', true))
+            ->values()->all();
+
+        return [
+            'leads' => $leads,
+            'resumen' => app(PagosCrmCruce::class)->resumir($leads),
+            'pagosSinCrm' => $completo['pagosSinCrm'],
+        ];
+    }
+
+    /** Resumen por separado de las ventas nuevas y las migradas de Bitrix, para compararlas. */
+    #[Computed]
+    public function comparativo(): array
+    {
+        $servicio = app(PagosCrmCruce::class);
+        $leads = collect($this->cruceCompleto['leads']);
+
+        return [
+            'nuevas' => $servicio->resumir($leads->where('migrada', false)->values()->all()),
+            'migradas' => $servicio->resumir($leads->where('migrada', true)->values()->all()),
+        ];
+    }
+
+    /** Fecha del primer pago aprobado del portal: antes de ella no se espera ninguna venta en él. */
+    public function portalDesde(): ?string
+    {
+        $v = PagosVenta::pagadas()->min('paid_at');
+
+        return $v ? substr((string) $v, 0, 10) : null;
+    }
+
+    public function updatedOrigen(): void
+    {
+        if (! in_array($this->origen, ['nuevas', 'migradas', 'todas'], true)) {
+            $this->origen = 'nuevas';
+        }
+
+        $this->reiniciarPaginas();
+        unset($this->cruceCompleto, $this->cruce, $this->comparativo, $this->porVendedor, $this->lecturas, $this->graficos);
+        $this->pushChartData();
     }
 
     public function updatedEstado(): void
@@ -169,6 +229,14 @@ class CrucePagos extends Component
         if ($r['valor_crm'] > 0) {
             $out[] = ['tono' => 'info', 'texto' => "El CRM reporta {$d($r['valor_crm'])} en ventas ganadas; de eso, {$d($r['cobrado'])} aparece cobrado en el portal."];
         }
+        $mig = $this->comparativo['migradas'];
+        if ($mig['ganadas'] > 0) {
+            $desdePortal = $this->portalDesde();
+            $out[] = ['tono' => 'info', 'texto' => "De {$mig['ganadas']} ventas migradas de Bitrix, {$mig['cobradas']} ya aparecen cobradas en el portal. El resto se hizo cuando el portal no operaba".($desdePortal ? " (su primer pago aprobado es del {$desdePortal})" : '').', por eso se muestran aparte y no cuentan como pendientes.'];
+        }
+        if ($r['por_referencia'] > 0) {
+            $out[] = ['tono' => 'info', 'texto' => "{$r['por_referencia']} de {$r['ganadas']} ventas se enlazaron con su pago por la referencia exacta de ePayco; el resto se buscó por correo, teléfono o documento del cliente."];
+        }
         $sin = $this->cruce['pagosSinCrm'];
         if ($sin['total'] > 0) {
             $monto = collect($sin['montos'])->map(fn ($v, $m) => $d($v).' '.$m)->implode(' y ');
@@ -176,6 +244,73 @@ class CrucePagos extends Component
         }
 
         return $out;
+    }
+
+    private function pushChartData(): void
+    {
+        $this->dispatch('cruce-chart-update', ...$this->graficos);
+    }
+
+    /**
+     * Series de los gráficos de la pantalla, calculadas sobre el mismo cruce
+     * que las tablas para que siempre cuenten la misma historia.
+     *
+     * @return array<string, array<int, array<string, mixed>>>
+     */
+    #[Computed]
+    public function graficos(): array
+    {
+        $leads = collect($this->cruce['leads']);
+        $etiquetas = ['cobrada' => 'Cobrada', 'sin_pago' => 'Sin pago', 'no_registrado' => 'No está en el portal', 'sin_contacto' => 'Sin contacto en el CRM'];
+
+        $estados = collect($etiquetas)->map(fn ($etiqueta, $clave) => [
+            'estado' => $clave,
+            'etiqueta' => $etiqueta,
+            'ventas' => $leads->where('estado', $clave)->count(),
+            'valor' => (float) $leads->where('estado', $clave)->sum('valor'),
+        ])->values()->all();
+
+        $mensual = $leads->groupBy(fn ($l) => substr($l['fecha'], 0, 7))->sortKeys()
+            ->map(fn ($g, $mes) => [
+                'label' => Carbon::parse($mes.'-01')->locale('es')->isoFormat('MMM YY'),
+                'crm' => (float) $g->sum('valor'),
+                'cobrado' => (float) $g->sum('cobrado'),
+            ])->values()->all();
+
+        $vendedores = collect($this->porVendedor)->map(fn ($v) => [
+            'nombre' => $v['nombre'],
+            'cobradas' => $v['cobradas'],
+            'revisar' => $v['sin_cobrar'],
+            'otras' => $v['ganadas'] - $v['cobradas'] - $v['sin_cobrar'],
+        ])->all();
+
+        $hoy = Carbon::today();
+        $cubos = ['0 a 7 días' => 0, '8 a 30 días' => 0, '31 a 60 días' => 0, 'Más de 60 días' => 0];
+        foreach ($leads->whereIn('estado', ['sin_pago', 'no_registrado']) as $l) {
+            $dias = (int) Carbon::parse($l['fecha'])->diffInDays($hoy);
+            $cubos[match (true) {
+                $dias <= 7 => '0 a 7 días',
+                $dias <= 30 => '8 a 30 días',
+                $dias <= 60 => '31 a 60 días',
+                default => 'Más de 60 días',
+            }]++;
+        }
+        $antiguedad = collect($cubos)->map(fn ($n, $etiqueta) => ['etiqueta' => $etiqueta, 'ventas' => $n])->values()->all();
+
+        $sinCrm = collect($this->cruce['pagosSinCrm']['filas'])->groupBy('producto')
+            ->map(fn ($g, $producto) => ['producto' => $producto, 'pagos' => $g->count()])
+            ->sortByDesc('pagos')->take(10)->values()->all();
+
+        $origenes = collect(['nuevas' => 'Nuevas (Krayin)', 'migradas' => 'Migradas de Bitrix'])
+            ->map(fn ($etiqueta, $clave) => [
+                'origen' => $etiqueta,
+                'cobrada' => $this->comparativo[$clave]['cobradas'],
+                'sin_pago' => $this->comparativo[$clave]['sin_pago'],
+                'no_registrado' => $this->comparativo[$clave]['no_registrado'],
+                'sin_contacto' => $this->comparativo[$clave]['sin_contacto'],
+            ])->values()->all();
+
+        return compact('estados', 'mensual', 'vendedores', 'antiguedad', 'sinCrm', 'origenes');
     }
 
     public function render()

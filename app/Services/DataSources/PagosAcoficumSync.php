@@ -175,6 +175,8 @@ class PagosAcoficumSync
             // Para mostrar quién es el cliente en los reportes.
             'nombre' => $r['name'] ?? null,
             'empresa' => $r['company']['business_name'] ?? null,
+            'documento' => $r['document'] ?? null,
+            'nit' => $r['company']['tax_id'] ?? null,
             // Correo, teléfono y documento solo se guardan como huella, nunca en claro.
             'email_hash' => IdentityHash::email($r['email'] ?? null),
             'telefono_hash' => IdentityHash::phone($r['phone'] ?? null),
