@@ -54,6 +54,18 @@ class SourceCredentials
                 'hint' => 'Código ISO de 3 letras con el que se reportan los valores, ej. COP.',
             ],
         ],
+        'pagos_acoficum' => [
+            'base_url' => [
+                'label' => 'URL base del Portal de Pagos',
+                'type' => 'text',
+                'hint' => 'Ej. https://pagos.acoficum.org — sin barra final ni /api/v1/analytics.',
+            ],
+            'token' => [
+                'label' => 'Token de API (Sanctum)',
+                'type' => 'secret',
+                'hint' => 'Token Bearer con la habilidad analytics:read.',
+            ],
+        ],
         'crm_proderi' => [
             'base_url' => [
                 'label' => 'URL base del CRM',
@@ -134,6 +146,7 @@ class SourceCredentials
     /** Nombre legible de cada fuente para los encabezados de la pantalla. */
     public const LABELS = [
         'crm_acoficum' => 'CRM Acoficum (Krayin)',
+        'pagos_acoficum' => 'Portal de Pagos Acoficum',
         'crm_proderi' => 'CRM Proderi (Krayin)',
         'facebook_ads' => 'Facebook (pauta + página)',
         'ga4' => 'Google Analytics 4',
@@ -149,7 +162,7 @@ class SourceCredentials
      * @var array<string, array{label: string, sources: array<int, string>}>
      */
     public const EMPRESAS = [
-        'acoficum' => ['label' => 'Acoficum', 'sources' => ['crm_acoficum', 'facebook_ads', 'ga4']],
+        'acoficum' => ['label' => 'Acoficum', 'sources' => ['crm_acoficum', 'pagos_acoficum', 'facebook_ads', 'ga4']],
         'proderi' => ['label' => 'Proderi', 'sources' => ['crm_proderi', 'facebook_proderi', 'ga4_proderi']],
     ];
 

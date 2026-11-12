@@ -2,16 +2,24 @@
 
 use App\Services\DataSources\CrmAcoficumService;
 use App\Services\DataSources\CrmProderiService;
+use App\Services\DataSources\FacebookAdsService;
 use App\Services\DataSources\FacebookProderiService;
 use App\Services\DataSources\GoogleAnalyticsProderiService;
-use App\Services\DataSources\FacebookAdsService;
 use App\Services\DataSources\GoogleAnalyticsService;
+use App\Services\DataSources\PagosAcoficumService;
 
 return [
 
     'crm_acoficum' => [
         'enabled' => env('SOURCE_CRM_ACOFICUM_ENABLED', true),
         'service' => CrmAcoficumService::class,
+        'refresh_schedule' => '06:00',
+    ],
+
+    'pagos_acoficum' => [
+        'enabled' => env('SOURCE_PAGOS_ACOFICUM_ENABLED', true),
+        'service' => PagosAcoficumService::class,
+        'skip_if_unconfigured' => true,
         'refresh_schedule' => '06:00',
     ],
 

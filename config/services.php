@@ -41,6 +41,11 @@ return [
         'currency' => env('CRM_ACOFICUM_CURRENCY', 'COP'),
     ],
 
+    'pagos_acoficum' => [
+        'base_url' => env('PAGOS_ACOFICUM_BASE_URL'),
+        'token' => env('TOKEN_API_PAGOS_AC'),
+    ],
+
     'crm_proderi' => [
         'base_url' => env('CRM_PRODERI_BASE_URL'),
         'token' => env('CRM_PRODERI_API_TOKEN'),
