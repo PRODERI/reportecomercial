@@ -2,7 +2,8 @@
 
 use App\Jobs\RefreshDataSourceJob;
 use App\Livewire\Dashboard\RefreshButton;
-use App\Models\DataSnapshot;
+use App\Models\SourceRefresh;
+use App\Models\User;
 use App\Services\DataSources\CrmAcoficumService;
 use App\Services\DataSources\FacebookAdsService;
 use Illuminate\Support\Facades\Queue;
@@ -17,85 +18,57 @@ beforeEach(function () {
         ],
     ]);
 
-    // El rate limit del botón usa auth()->id() ?? IP como clave; en tests sin
-    // usuario autenticado siempre es la misma IP, así que se limpia entre
-    // tests para que no se contaminen entre sí.
-    RateLimiter::clear('sources-refresh:127.0.0.1');
+    $this->user = User::factory()->create();
+    $this->actingAs($this->user);
+    RateLimiter::clear('sources-refresh:'.$this->user->id);
 });
 
-it('dispatches a refresh job per active source, shows a loading state and opens the SweetAlert2 countdown', function () {
+it('queues one tracked job per source without blocking the screen', function () {
     Queue::fake();
 
     Livewire::test(RefreshButton::class)
-        ->assertSet('refreshing', false)
         ->call('refresh')
-        ->assertSet('refreshing', true)
-        ->assertDispatched('loading-start');
+        ->assertDispatched('refresh-started')
+        ->assertNotDispatched('loading-start')
+        ->assertDispatched('notify', type: 'info');
 
     Queue::assertPushed(RefreshDataSourceJob::class, 2);
+    expect(SourceRefresh::where('origen', 'manual')->where('user_id', $this->user->id)->where('status', 'pendiente')->count())->toBe(2);
 });
 
-it('stops refreshing, emits data-refreshed and notifies success once every active source has a fresh snapshot', function () {
-    Queue::fake();
+it('shows the button as busy while a refresh is active, even after navigating (state comes from the database)', function () {
+    SourceRefresh::create(['source' => 'crm_acoficum', 'origen' => 'programado', 'status' => 'pendiente', 'queued_at' => now()]);
 
-    $component = Livewire::test(RefreshButton::class)
-        ->call('refresh')
-        ->assertSet('refreshing', true);
-
-    // Simula que los jobs en cola ya corrieron y persistieron sus snapshots.
-    DataSnapshot::create(['source' => 'crm_acoficum', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null, 'payload' => []]);
-    DataSnapshot::create(['source' => 'facebook_ads', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null, 'payload' => []]);
-
-    $component->call('checkStatus')
-        ->assertSet('refreshing', false)
-        ->assertDispatched('data-refreshed')
-        ->assertDispatched('notify', type: 'success');
+    Livewire::test(RefreshButton::class)->assertSee('Actualizando…')->assertDontSee('Actualizar datos');
 });
 
-it('notifies a warning instead of success when a source ended in error', function () {
+it('does not queue a second refresh while one is running', function () {
     Queue::fake();
+    SourceRefresh::create(['source' => 'crm_acoficum', 'origen' => 'programado', 'status' => 'en_proceso', 'queued_at' => now(), 'started_at' => now()]);
 
-    $component = Livewire::test(RefreshButton::class)
-        ->call('refresh')
-        ->assertSet('refreshing', true);
+    Livewire::test(RefreshButton::class)->call('refresh')->assertNotDispatched('refresh-started');
 
-    DataSnapshot::create(['source' => 'crm_acoficum', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null, 'payload' => []]);
-    DataSnapshot::create(['source' => 'facebook_ads', 'extracted_at' => now(), 'status' => 'error', 'error_message' => 'boom', 'payload' => []]);
+    Queue::assertNothingPushed();
+});
 
-    $component->call('checkStatus')
-        ->assertSet('refreshing', false)
-        ->assertDispatched('notify', type: 'warning');
+it('ignores stale rows left behind by a dead worker', function () {
+    SourceRefresh::create(['source' => 'crm_acoficum', 'origen' => 'manual', 'status' => 'pendiente', 'queued_at' => now()->subHour()]);
+
+    Livewire::test(RefreshButton::class)->assertSee('Actualizar datos');
 });
 
 it('throttles repeated clicks and does not dispatch new jobs while within the cooldown', function () {
     Queue::fake();
 
-    Livewire::test(RefreshButton::class)
-        ->call('refresh')
-        ->assertSet('refreshing', true)
-        ->assertSet('throttleMessage', '');
-
+    Livewire::test(RefreshButton::class)->call('refresh')->assertSet('throttleMessage', '');
     Queue::assertPushed(RefreshDataSourceJob::class, 2);
 
-    // Un segundo clic inmediato, dentro de la ventana de cooldown, no debe
-    // despachar jobs nuevos y debe exponer un mensaje de throttle.
+    // Simula que esa tanda ya terminó: lo que frena el segundo clic es el throttle, no la tanda activa.
+    SourceRefresh::query()->update(['status' => 'ok', 'finished_at' => now()]);
+
     Livewire::test(RefreshButton::class)
         ->call('refresh')
         ->assertSet('throttleMessage', fn (string $message) => $message !== '');
 
     Queue::assertPushed(RefreshDataSourceJob::class, 2);
-});
-
-it('does not stop refreshing while some active sources are still missing a fresh snapshot', function () {
-    Queue::fake();
-
-    $component = Livewire::test(RefreshButton::class)
-        ->call('refresh')
-        ->assertSet('refreshing', true);
-
-    DataSnapshot::create(['source' => 'crm_acoficum', 'extracted_at' => now(), 'status' => 'ok', 'error_message' => null, 'payload' => []]);
-
-    $component->call('checkStatus')
-        ->assertSet('refreshing', true)
-        ->assertNotDispatched('data-refreshed');
 });

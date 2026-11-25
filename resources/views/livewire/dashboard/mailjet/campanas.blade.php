@@ -62,6 +62,14 @@
                 <flux:label>Hasta</flux:label>
                 <flux:input type="date" wire:model.live="hasta" />
             </flux:field>
+            <flux:field class="w-36">
+                <flux:label>Filas por tabla</flux:label>
+                <flux:select wire:model.live="porPagina">
+                    @foreach (\App\Livewire\Dashboard\Mailjet\Campanas::FILAS_POR_PAGINA as $n)
+                        <option value="{{ $n }}">{{ $n }}</option>
+                    @endforeach
+                </flux:select>
+            </flux:field>
         </div>
 
         @if ($this->avisos !== [])
@@ -110,6 +118,7 @@
         {{-- Campañas --}}
         <div class="flex flex-col gap-2">
             <flux:heading size="lg">Campañas</flux:heading>
+            @php $pagCampanas = $this->paginar($this->campanasOrdenadas->all(), 'campanas'); @endphp
             <div class="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-700">
                 <table class="w-full text-sm">
                     <thead class="bg-neutral-50 text-left text-xs text-zinc-500 dark:bg-neutral-800">
@@ -123,7 +132,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @forelse ($this->campanasOrdenadas as $c)
+                        @forelse ($pagCampanas as $c)
                             <tr class="border-t border-neutral-100 dark:border-neutral-800" wire:key="campana-{{ $c['id'] }}">
                                 <td class="px-4 py-2">
                                     <div class="font-medium">{{ $c['titulo'] }}</div>
@@ -146,11 +155,7 @@
                     </tbody>
                 </table>
             </div>
-            @if (! $verTodas && $this->campanasFiltradas->count() > $filasIniciales)
-                <div>
-                    <flux:button size="sm" wire:click="$set('verTodas', true)">Ver todas ({{ $this->campanasFiltradas->count() }})</flux:button>
-                </div>
-            @endif
+            <x-paginador :paginador="$pagCampanas" />
             <flux:text class="text-xs text-zinc-500">
                 Cada campaña con su nombre en Mailjet, su asunto y la lista a la que se envió. Haz clic en el título de una columna para ordenar; por ejemplo, ordena por "Apertura" para ver qué asuntos funcionaron mejor. Un rebote de 5% o más aparece en rojo: indica una lista con muchas direcciones malas que conviene depurar. Ojo con las campañas pequeñas (pocas decenas de correos): sus porcentajes cambian mucho con una sola persona.
             </flux:text>
@@ -159,6 +164,7 @@
         {{-- Por lista --}}
         <div class="flex flex-col gap-2">
             <flux:heading size="lg">Rendimiento por lista de contactos</flux:heading>
+            @php $pagListas = $this->paginar($this->porLista->all(), 'listas'); @endphp
             <div class="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-700">
                 <table class="w-full text-sm">
                     <thead class="bg-neutral-50 text-left text-xs text-zinc-500 dark:bg-neutral-800">
@@ -173,7 +179,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @forelse ($this->porLista as $l)
+                        @forelse ($pagListas as $l)
                             <tr class="border-t border-neutral-100 dark:border-neutral-800" wire:key="lista-{{ $loop->index }}">
                                 <td class="px-4 py-2 font-medium">{{ $l['lista'] }}</td>
                                 <td class="px-4 py-2 text-right">{{ $num($l['campanas']) }}</td>
@@ -189,6 +195,7 @@
                     </tbody>
                 </table>
             </div>
+            <x-paginador :paginador="$pagListas" />
             <flux:text class="text-xs text-zinc-500">
                 Suma todas las campañas enviadas a cada lista. Sirve para ver qué audiencia responde mejor y cuál acumula rebotes o bajas: una lista con apertura baja y rebote alto suele ser una base vieja o comprada que perjudica la reputación de todos los envíos.
             </flux:text>
