@@ -151,3 +151,55 @@ it('pagina campaignstatistics hasta que una página viene incompleta', function 
 
     expect($result['data']['campanas'])->toHaveCount(1003);
 });
+
+function fakeDetalleMailjet(array $overrides = []): void
+{
+    Http::swap(new Factory);
+    Http::fake(array_merge([
+        'api.mailjet.com/v3/REST/campaign/77' => Http::response(['Data' => [['ID' => 77, 'NewsLetterID' => 900, 'FromName' => 'ACOFICUM', 'SendStartAt' => '2026-11-25T12:40:02Z']]]),
+        'api.mailjet.com/v3/REST/campaigndraft/900/detailcontent' => Http::response(['Data' => [['Html-part' => '<p>Hola</p>', 'Text-part' => 'Hola']]]),
+        'api.mailjet.com/v3/REST/campaigndraft/900' => Http::response(['Data' => [['Url' => 'http://xi215.mjt.lu/nl3/abc', 'SenderName' => 'ACOFICUM']]]),
+        'api.mailjet.com/v3/REST/statcounters*' => Http::response(['Data' => [
+            ['Timeslice' => '2026-11-25T13:00:00Z', 'MessageOpenedCount' => 218, 'MessageClickedCount' => 40, 'EventOpenedCount' => 340],
+            ['Timeslice' => '2026-11-25T12:00:00Z', 'MessageOpenedCount' => 324, 'MessageClickedCount' => 10, 'EventOpenedCount' => 396],
+        ]]),
+        'api.mailjet.com/v3/REST/statistics/link-click*' => Http::response(['Data' => [
+            ['URL' => 'https://a.test/uno', 'PositionIndex' => 2, 'ClickedMessagesCount' => 3, 'ClickedEventsCount' => 4],
+            ['URL' => 'https://a.test/dos', 'PositionIndex' => 1, 'ClickedMessagesCount' => 9, 'ClickedEventsCount' => 12],
+        ]]),
+    ], $overrides));
+}
+
+it('arma el detalle de una campaña: series en hora de Bogotá con personas únicas, enlaces, html y versión web', function () {
+    fakeDetalleMailjet();
+
+    $d = app(MailjetService::class)->getCampaignDetail('77');
+
+    expect($d['remitente'])->toBe('ACOFICUM')
+        ->and($d['web_url'])->toBe('http://xi215.mjt.lu/nl3/abc')
+        ->and($d['html'])->toBe('<p>Hola</p>')
+        // Ordenadas por momento y en hora de Bogotá (12:00 UTC = 07:00); MessageOpenedCount, no EventOpenedCount.
+        ->and($d['por_hora'][0])->toBe(['momento' => '2026-11-25 07:00', 'abiertos' => 324, 'clics' => 10])
+        ->and($d['enlaces'][0]['url'])->toBe('https://a.test/dos')
+        ->and($d['avisos'])->toBe([]);
+
+    // La serie por hora se pide desde la hora del envío y por 72 h (Mailjet no acepta ventanas mucho mayores).
+    Http::assertSent(fn ($r) => str_contains($r->url(), 'statcounters') && $r['CounterResolution'] === 'Hour'
+        && $r['FromTS'] === '2026-11-25T12:00:00+00:00' && $r['ToTS'] === '2026-11-28T12:00:00+00:00');
+});
+
+it('si falla una parte del detalle, el resto sigue y queda el aviso', function () {
+    fakeDetalleMailjet(['api.mailjet.com/v3/REST/campaigndraft/900/detailcontent' => Http::response([], 500)]);
+
+    $d = app(MailjetService::class)->getCampaignDetail('77');
+
+    expect($d['html'])->toBeNull()
+        ->and($d['por_hora'])->toHaveCount(2)
+        ->and($d['avisos'])->toHaveKey('contenido');
+});
+
+it('no acepta una versión web que no sea http(s)', function () {
+    fakeDetalleMailjet(['api.mailjet.com/v3/REST/campaigndraft/900' => Http::response(['Data' => [['Url' => 'javascript:alert(1)']]])]);
+
+    expect(app(MailjetService::class)->getCampaignDetail('77')['web_url'])->toBeNull();
+});
