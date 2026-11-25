@@ -9,6 +9,7 @@ use App\Livewire\Dashboard\Facebook\Resumen as FacebookResumen;
 use App\Livewire\Dashboard\Ga4\Resumen as Ga4Resumen;
 use App\Livewire\Dashboard\Ga4\TopPaginas;
 use App\Livewire\Dashboard\Landing;
+use App\Livewire\Dashboard\Mailjet\Campanas as MailjetCampanas;
 use App\Livewire\Dashboard\Users\Index as UsersIndex;
 use App\Livewire\Dashboard\Ventas\CrucePagos;
 use App\Livewire\Dashboard\Ventas\PagosAcoficum;
@@ -32,6 +33,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::get('ga4/resumen', Ga4Resumen::class)->name('ga4.resumen');
     Route::get('ga4/top-paginas', TopPaginas::class)->name('ga4.top-paginas');
+
+    Route::get('mailjet/campanas', MailjetCampanas::class)->name('mailjet.campanas');
 
     Route::get('ventas/rendimiento-comercial', RendimientoComercial::class)->name('ventas.rendimiento-comercial');
     Route::get('ventas/vendedores', Vendedores::class)->name('ventas.vendedores');

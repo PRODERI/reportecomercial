@@ -68,6 +68,11 @@ return [
         'service_account_path' => env('GA4_SERVICE_ACCOUNT_PATH'),
     ],
 
+    'mailjet' => [
+        'api_key' => env('MAILJET_API_KEY_PUBLIC'),
+        'secret_key' => env('MAILJET_API_KEY_SECRET'),
+    ],
+
     'facebook_ads' => [
         'system_user_token' => env('FB_SYSTEM_USER_TOKEN'),
         'ad_account_id' => env('FB_AD_ACCOUNT_ID'),

@@ -28,6 +28,7 @@ class Landing extends Component
             'crm_acoficum' => ['empresa' => 'acoficum', 'label' => 'Ventas', 'route' => 'ventas.rendimiento-comercial'],
             'facebook_ads' => ['empresa' => 'acoficum', 'label' => 'Facebook', 'route' => 'facebook.resumen'],
             'ga4' => ['empresa' => 'acoficum', 'label' => 'Google Analytics', 'route' => 'ga4.resumen'],
+            'mailjet' => ['empresa' => 'acoficum', 'label' => 'Mailjet', 'route' => 'mailjet.campanas'],
             'crm_proderi' => ['empresa' => 'proderi', 'label' => 'Ventas', 'route' => 'ventas.rendimiento-proderi'],
             'facebook_proderi' => ['empresa' => 'proderi', 'label' => 'Facebook', 'route' => 'proderi.facebook.resumen'],
             'ga4_proderi' => ['empresa' => 'proderi', 'label' => 'Google Analytics', 'route' => 'proderi.ga4.resumen'],

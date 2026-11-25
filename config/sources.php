@@ -6,6 +6,7 @@ use App\Services\DataSources\FacebookAdsService;
 use App\Services\DataSources\FacebookProderiService;
 use App\Services\DataSources\GoogleAnalyticsProderiService;
 use App\Services\DataSources\GoogleAnalyticsService;
+use App\Services\DataSources\MailjetService;
 use App\Services\DataSources\PagosAcoficumService;
 
 return [
@@ -39,6 +40,13 @@ return [
     'facebook_ads' => [
         'enabled' => env('SOURCE_FACEBOOK_ADS_ENABLED', true),
         'service' => FacebookAdsService::class,
+        'refresh_schedule' => '06:00',
+    ],
+
+    'mailjet' => [
+        'enabled' => env('SOURCE_MAILJET_ENABLED', true),
+        'service' => MailjetService::class,
+        'skip_if_unconfigured' => true,
         'refresh_schedule' => '06:00',
     ],
 

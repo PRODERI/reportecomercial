@@ -6,7 +6,7 @@ use Illuminate\Support\Str;
 
 /**
  * Enmascara credenciales conocidas (token de Facebook Ads, token Sanctum de
- * la API de reportes de Krayin/CRM Acoficum) dentro de un mensaje de texto
+ * la API de reportes de Krayin/CRM Acoficum, Secret Key de Mailjet) dentro de un mensaje de texto
  * libre antes de que se loguee o se muestre en la UI. Necesario porque las
  * excepciones HTTP de Laravel (ej. errores de conexión) suelen incluir la
  * URL completa de la petición junto con sus cabeceras o parámetros.
@@ -45,6 +45,7 @@ class SecretMasker
             SourceCredentials::get('crm_proderi.token'),
             SourceCredentials::get('pagos_acoficum.token'),
             SourceCredentials::get('facebook_proderi.system_user_token'),
+            SourceCredentials::get('mailjet.secret_key'),
         ];
     }
 }
