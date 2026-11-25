@@ -112,6 +112,18 @@ class SourceCredentials
                 'hint' => 'Archivo JSON de la cuenta de servicio con acceso de lectura a la propiedad. Se guarda cifrado en disco privado, fuera de public/.',
             ],
         ],
+        'mailjet' => [
+            'api_key' => [
+                'label' => 'API Key (pública)',
+                'type' => 'text',
+                'hint' => 'Mailjet → Configuración de la cuenta → Gestión de claves API. Debe ser la de la cuenta donde están las campañas (Cuenta principal), no la de una subcuenta.',
+            ],
+            'secret_key' => [
+                'label' => 'Secret Key',
+                'type' => 'secret',
+                'hint' => 'La clave secreta que va en pareja con la API Key anterior.',
+            ],
+        ],
         'facebook_proderi' => [
             'system_user_token' => [
                 'label' => 'System User token',
@@ -150,6 +162,7 @@ class SourceCredentials
         'crm_proderi' => 'CRM Proderi (Krayin)',
         'facebook_ads' => 'Facebook (pauta + página)',
         'ga4' => 'Google Analytics 4',
+        'mailjet' => 'Mailjet (campañas de correo)',
         'facebook_proderi' => 'Facebook Proderi (pauta + página)',
         'ga4_proderi' => 'Google Analytics 4 Proderi',
     ];
@@ -162,7 +175,7 @@ class SourceCredentials
      * @var array<string, array{label: string, sources: array<int, string>}>
      */
     public const EMPRESAS = [
-        'acoficum' => ['label' => 'Acoficum', 'sources' => ['crm_acoficum', 'pagos_acoficum', 'facebook_ads', 'ga4']],
+        'acoficum' => ['label' => 'Acoficum', 'sources' => ['crm_acoficum', 'pagos_acoficum', 'facebook_ads', 'ga4', 'mailjet']],
         'proderi' => ['label' => 'Proderi', 'sources' => ['crm_proderi', 'facebook_proderi', 'ga4_proderi']],
     ];
 

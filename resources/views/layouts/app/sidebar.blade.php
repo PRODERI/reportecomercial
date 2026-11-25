@@ -20,8 +20,8 @@
                      localStorage y se abren solos si la página actual pertenece a ellos.
                      Cada fuente sigue apareciendo solo si está activa en
                      config/sources.php (env SOURCE_*_ENABLED). --}}
-                @if (config('sources.facebook_ads.enabled') || config('sources.ga4.enabled') || config('sources.crm_acoficum.enabled') || config('sources.pagos_acoficum.enabled'))
-                    <x-sidebar-accordion key="grupo-acoficum" :label="__('Acoficum')" :active="request()->routeIs('facebook.*', 'ga4.*', 'ventas.rendimiento-comercial', 'ventas.vendedores', 'ventas.pagos-acoficum', 'ventas.cruce-pagos')">
+                @if (config('sources.facebook_ads.enabled') || config('sources.ga4.enabled') || config('sources.mailjet.enabled') || config('sources.crm_acoficum.enabled') || config('sources.pagos_acoficum.enabled'))
+                    <x-sidebar-accordion key="grupo-acoficum" :label="__('Acoficum')" :active="request()->routeIs('facebook.*', 'ga4.*', 'mailjet.*', 'ventas.rendimiento-comercial', 'ventas.vendedores', 'ventas.pagos-acoficum', 'ventas.cruce-pagos')">
                         @if (config('sources.facebook_ads.enabled'))
                             <x-sidebar-accordion inner key="acoficum-facebook" :label="__('Facebook')" :active="request()->routeIs('facebook.*')">
                                 <flux:sidebar.group class="grid">
@@ -52,6 +52,16 @@
                                     </flux:sidebar.item>
                                     <flux:sidebar.item :href="route('ga4.top-paginas')" :current="request()->routeIs('ga4.top-paginas')" wire:navigate>
                                         {{ __('Top Páginas') }}
+                                    </flux:sidebar.item>
+                                </flux:sidebar.group>
+                            </x-sidebar-accordion>
+                        @endif
+
+                        @if (config('sources.mailjet.enabled'))
+                            <x-sidebar-accordion inner key="acoficum-mailjet" :label="__('Mailjet')" :active="request()->routeIs('mailjet.*')">
+                                <flux:sidebar.group class="grid">
+                                    <flux:sidebar.item :href="route('mailjet.campanas')" :current="request()->routeIs('mailjet.campanas')" wire:navigate>
+                                        {{ __('Campañas de correo') }}
                                     </flux:sidebar.item>
                                 </flux:sidebar.group>
                             </x-sidebar-accordion>
