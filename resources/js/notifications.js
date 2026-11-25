@@ -16,42 +16,10 @@ const toast = Swal.mixin({
     timerProgressBar: true,
 });
 
-let loadingInterval = null;
-
+// El progreso de "Actualizar datos" ya no usa un modal (bloqueaba la app):
+// lo muestra el aviso superior App\Livewire\Dashboard\RefreshStatus.
 document.addEventListener('livewire:init', () => {
-    // Modal persistente con contador mientras corre un refresh en
-    // background (ver RefreshButton::refresh()). Se cierra solo al recibir
-    // el 'notify' de resultado — nunca por timeout, porque no sabemos de
-    // antemano cuánto van a tardar las 3 fuentes.
-    Livewire.on('loading-start', ({ message }) => {
-        let seconds = 0;
-
-        Swal.fire({
-            title: message || 'Actualizando datos…',
-            html: 'Tiempo transcurrido: <b>0s</b>',
-            allowOutsideClick: false,
-            allowEscapeKey: false,
-            showConfirmButton: false,
-            didOpen: () => {
-                Swal.showLoading();
-                loadingInterval = setInterval(() => {
-                    seconds++;
-                    const contador = Swal.getHtmlContainer()?.querySelector('b');
-                    if (contador) contador.textContent = `${seconds}s`;
-                }, 1000);
-            },
-            willClose: () => {
-                clearInterval(loadingInterval);
-                loadingInterval = null;
-            },
-        });
-    });
-
     Livewire.on('notify', ({ type = 'info', message }) => {
-        if (Swal.isVisible()) {
-            Swal.close();
-        }
-
         toast.fire({ icon: type, title: message });
     });
 });

@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\DataSnapshot;
+use App\Models\SourceRefresh;
 use App\Support\DataSourceRegistry;
 use App\Support\SecretMasker;
 use Illuminate\Bus\Queueable;
@@ -37,6 +38,7 @@ class RefreshDataSourceJob implements ShouldQueue
         public string $source,
         public string $startDate,
         public string $endDate,
+        public ?int $refreshId = null,
     ) {}
 
     /**
@@ -51,9 +53,12 @@ class RefreshDataSourceJob implements ShouldQueue
 
         if ($dataSource === null) {
             Log::channel('sources')->warning("RefreshDataSourceJob: fuente '{$this->source}' no está activa o no existe en config/sources.php.");
+            $this->seguimiento()?->marcarTerminada(SourceRefresh::ERROR, 'La fuente no está activa o no existe.');
 
             return;
         }
+
+        $this->seguimiento()?->marcarEnProceso();
 
         try {
             $result = $dataSource->extract($this->startDate, $this->endDate);
@@ -80,5 +85,26 @@ class RefreshDataSourceJob implements ShouldQueue
             'error_message' => $result['error_message'],
             'payload' => $result['data'],
         ]);
+
+        $this->seguimiento()?->marcarTerminada($result['status'], $result['error_message']);
+    }
+
+    /**
+     * El worker mató el job (timeout, memoria) o se agotaron los intentos:
+     * handle() no llegó a cerrar la fila de seguimiento, así que se cierra
+     * aquí para que no quede "en proceso" en la pantalla de la cola.
+     */
+    public function failed(?Throwable $e): void
+    {
+        $this->seguimiento()?->marcarTerminada(
+            SourceRefresh::ERROR,
+            'El trabajo no terminó: '.SecretMasker::mask((string) $e?->getMessage()),
+        );
+    }
+
+    /** Fila de `source_refreshes` de este job; null si se despachó sin seguimiento. */
+    private function seguimiento(): ?SourceRefresh
+    {
+        return $this->refreshId ? SourceRefresh::find($this->refreshId) : null;
     }
 }

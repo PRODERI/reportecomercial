@@ -14,12 +14,6 @@
         @endif
     </button>
 
-    {{-- Este elemento solo existe en el DOM mientras $refreshing es true:
-         al desaparecer, Livewire deja de hacer polling automáticamente. --}}
-    @if ($refreshing)
-        <div wire:poll.2s="checkStatus" class="hidden" aria-hidden="true"></div>
-    @endif
-
     @if ($throttleMessage !== '')
         <p class="mt-1 text-xs text-amber-700">{{ $throttleMessage }}</p>
     @endif

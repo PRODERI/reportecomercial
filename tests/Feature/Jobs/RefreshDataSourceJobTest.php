@@ -3,6 +3,7 @@
 use App\Contracts\DataSourceInterface;
 use App\Jobs\RefreshDataSourceJob;
 use App\Models\DataSnapshot;
+use App\Models\SourceRefresh;
 use App\Support\DataSourceRegistry;
 
 class WorkingDataSource implements DataSourceInterface
@@ -80,4 +81,40 @@ it('does nothing when the source is not active in config', function () {
     (new RefreshDataSourceJob('does_not_exist', '2026-01-01', '2026-01-31'))->handle(app(DataSourceRegistry::class));
 
     expect(DataSnapshot::where('source', 'does_not_exist')->count())->toBe(0);
+});
+
+function filaSeguimiento(string $source): SourceRefresh
+{
+    return SourceRefresh::create(['source' => $source, 'origen' => 'manual', 'status' => 'pendiente', 'queued_at' => now()]);
+}
+
+it('marks its tracking row as ok with start and finish times', function () {
+    $fila = filaSeguimiento('working');
+
+    (new RefreshDataSourceJob('working', '2026-01-01', '2026-01-31', $fila->id))->handle(app(DataSourceRegistry::class));
+
+    $fila->refresh();
+    expect($fila->status)->toBe('ok')
+        ->and($fila->started_at)->not->toBeNull()
+        ->and($fila->finished_at)->not->toBeNull()
+        ->and($fila->error_message)->toBeNull();
+});
+
+it('marks its tracking row as error with the reason when the source fails', function () {
+    $fila = filaSeguimiento('broken');
+
+    (new RefreshDataSourceJob('broken', '2026-01-01', '2026-01-31', $fila->id))->handle(app(DataSourceRegistry::class));
+
+    expect($fila->refresh()->status)->toBe('error')
+        ->and($fila->error_message)->toContain('Fallo simulado');
+});
+
+it('closes its tracking row when the worker kills the job', function () {
+    $fila = filaSeguimiento('working');
+
+    (new RefreshDataSourceJob('working', '2026-01-01', '2026-01-31', $fila->id))->failed(new RuntimeException('timed out'));
+
+    expect($fila->refresh()->status)->toBe('error')
+        ->and($fila->error_message)->toContain('El trabajo no terminó')
+        ->and($fila->finished_at)->not->toBeNull();
 });

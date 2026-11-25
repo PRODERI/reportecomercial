@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Jobs\RefreshDataSourceJob;
+use App\Models\SourceRefresh;
 use App\Support\DataSourceRegistry;
 use Illuminate\Console\Command;
 
@@ -37,7 +37,7 @@ class RefreshAllSources extends Command
         }
 
         foreach ($sources as $source) {
-            RefreshDataSourceJob::dispatch($source->sourceName(), $from, $to);
+            SourceRefresh::despachar($source->sourceName(), $from, $to, 'programado');
             $this->info("Despachado refresh para: {$source->sourceName()}");
         }
 

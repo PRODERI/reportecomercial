@@ -3,6 +3,7 @@
 namespace App\Livewire\Dashboard\Mailjet;
 
 use App\Livewire\Concerns\FiltersDateRange;
+use App\Livewire\Concerns\PaginatesArrays;
 use App\Models\DataSnapshot;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Carbon;
@@ -37,12 +38,10 @@ use Livewire\Component;
 class Campanas extends Component
 {
     use FiltersDateRange;
+    use PaginatesArrays;
 
     /** Columnas por las que se puede ordenar la tabla de campañas. */
     private const ORDENABLES = ['fecha_envio', 'procesados', 'tasa_apertura', 'ctor', 'ctr', 'tasa_rebote', 'bajas'];
-
-    /** Filas visibles de la tabla de campañas antes de "Ver todas". */
-    private const FILAS_INICIALES = 25;
 
     /** Enlaces que se muestran en "Enlaces con más clics". */
     private const TOP_ENLACES = 15;
@@ -52,8 +51,6 @@ class Campanas extends Component
     public string $orden = 'fecha_envio';
 
     public string $direccion = 'desc';
-
-    public bool $verTodas = false;
 
     /** @var array<string, array<int, array<string, mixed>>> */
     private array $cache = [];
@@ -150,13 +147,11 @@ class Campanas extends Component
             ->all();
     }
 
-    /** Campañas del rango ordenadas según la columna elegida. @return Collection<int, array<string, mixed>> */
+    /** Campañas del rango ordenadas según la columna elegida (la vista las pagina). @return Collection<int, array<string, mixed>> */
     #[Computed]
     public function campanasOrdenadas(): Collection
     {
-        $ordenadas = $this->campanasFiltradas()->sortBy($this->orden, SORT_REGULAR, $this->direccion === 'desc')->values();
-
-        return $this->verTodas ? $ordenadas : $ordenadas->take(self::FILAS_INICIALES);
+        return $this->campanasFiltradas()->sortBy($this->orden, SORT_REGULAR, $this->direccion === 'desc')->values();
     }
 
     /**
@@ -227,6 +222,7 @@ class Campanas extends Component
 
         $this->direccion = $this->orden === $columna && $this->direccion === 'desc' ? 'asc' : 'desc';
         $this->orden = $columna;
+        $this->resetPage('campanas');
     }
 
     public function verTodoElPeriodoMailjet(): void
@@ -268,6 +264,7 @@ class Campanas extends Component
 
     protected function pushChartData(): void
     {
+        $this->reiniciarPaginas();
         unset($this->campanasFiltradas, $this->porMes);
 
         $this->dispatch('mailjet-chart-update', porMes: $this->porMes());
@@ -275,6 +272,6 @@ class Campanas extends Component
 
     public function render(): View
     {
-        return view('livewire.dashboard.mailjet.campanas', ['filasIniciales' => self::FILAS_INICIALES]);
+        return view('livewire.dashboard.mailjet.campanas');
     }
 }

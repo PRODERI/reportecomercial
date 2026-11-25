@@ -1,5 +1,6 @@
 <?php
 
+use App\Livewire\Dashboard\Cola\Index as ColaIndex;
 use App\Livewire\Dashboard\Credenciales\Index as CredencialesIndex;
 use App\Livewire\Dashboard\Facebook\Campanas as FacebookCampanas;
 use App\Livewire\Dashboard\Facebook\Detalle as FacebookDetalle;
@@ -61,6 +62,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Credenciales de las fuentes (tokens que caducan, ids, service
         // account de GA4). Pisan a .env sin pasar por SSH ni config:cache.
         Route::get('configuracion/credenciales', CredencialesIndex::class)->name('credentials.index');
+
+        // Cola de actualización: qué fuentes se están refrescando, historial y trabajos fallidos.
+        Route::get('administracion/cola', ColaIndex::class)->name('queue.index');
     });
 });
 

@@ -1,6 +1,7 @@
 <?php
 
 use App\Jobs\RefreshDataSourceJob;
+use App\Models\SourceRefresh;
 use App\Services\DataSources\CrmAcoficumService;
 use App\Services\DataSources\FacebookAdsService;
 use App\Services\DataSources\GoogleAnalyticsService;
@@ -33,4 +34,20 @@ it('warns and dispatches nothing when there are no active sources', function () 
     $this->artisan('sources:refresh')->assertSuccessful();
 
     Queue::assertNothingPushed();
+});
+
+it('records a scheduled tracking row per dispatched source', function () {
+    config(['sources' => [
+        'crm_acoficum' => ['enabled' => true, 'service' => CrmAcoficumService::class, 'refresh_schedule' => '06:00'],
+    ]]);
+
+    Queue::fake();
+
+    $this->artisan('sources:refresh')->assertSuccessful();
+
+    $fila = SourceRefresh::sole();
+    expect($fila->source)->toBe('crm_acoficum')
+        ->and($fila->origen)->toBe('programado')
+        ->and($fila->status)->toBe('pendiente');
+    Queue::assertPushed(fn (RefreshDataSourceJob $job) => $job->refreshId === $fila->id);
 });

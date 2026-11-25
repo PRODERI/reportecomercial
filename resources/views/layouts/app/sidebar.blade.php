@@ -143,13 +143,16 @@
 
                 {{-- Solo admin: gestión de usuarios (registro público deshabilitado). --}}
                 @can('admin')
-                    <x-sidebar-accordion key="grupo-admin" :label="__('Administración')" :active="request()->routeIs('users.*', 'credentials.*')">
+                    <x-sidebar-accordion key="grupo-admin" :label="__('Administración')" :active="request()->routeIs('users.*', 'credentials.*', 'queue.*')">
                         <flux:sidebar.group class="grid">
                             <flux:sidebar.item icon="users" :href="route('users.index')" :current="request()->routeIs('users.index')" wire:navigate>
                                 {{ __('Usuarios') }}
                             </flux:sidebar.item>
                             <flux:sidebar.item icon="key" :href="route('credentials.index')" :current="request()->routeIs('credentials.index')" wire:navigate>
                                 {{ __('Credenciales') }}
+                            </flux:sidebar.item>
+                            <flux:sidebar.item icon="queue-list" :href="route('queue.index')" :current="request()->routeIs('queue.index')" wire:navigate>
+                                {{ __('Cola de actualización') }}
                             </flux:sidebar.item>
                         </flux:sidebar.group>
                     </x-sidebar-accordion>
