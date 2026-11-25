@@ -133,9 +133,10 @@
                     </thead>
                     <tbody>
                         @forelse ($pagCampanas as $c)
-                            <tr class="border-t border-neutral-100 dark:border-neutral-800" wire:key="campana-{{ $c['id'] }}">
+                            <tr class="cursor-pointer border-t border-neutral-100 hover:bg-neutral-50 dark:border-neutral-800 dark:hover:bg-neutral-800/60" wire:key="campana-{{ $c['id'] }}"
+                                x-on:click="Livewire.navigate('{{ route('mailjet.campana', $c['id']) }}')">
                                 <td class="px-4 py-2">
-                                    <div class="font-medium">{{ $c['titulo'] }}</div>
+                                    <a href="{{ route('mailjet.campana', $c['id']) }}" wire:navigate class="font-medium text-teal-700 hover:underline dark:text-teal-400" x-on:click.stop>{{ $c['titulo'] }}</a>
                                     <div class="max-w-md text-xs text-zinc-500">{{ $c['asunto'] }}</div>
                                     @if ($c['lista'])
                                         <div class="text-xs text-zinc-400">Lista: {{ $c['lista'] }}</div>
@@ -157,7 +158,7 @@
             </div>
             <x-paginador :paginador="$pagCampanas" />
             <flux:text class="text-xs text-zinc-500">
-                Cada campaña con su nombre en Mailjet, su asunto y la lista a la que se envió. Haz clic en el título de una columna para ordenar; por ejemplo, ordena por "Apertura" para ver qué asuntos funcionaron mejor. Un rebote de 5% o más aparece en rojo: indica una lista con muchas direcciones malas que conviene depurar. Ojo con las campañas pequeñas (pocas decenas de correos): sus porcentajes cambian mucho con una sola persona.
+                Cada campaña con su nombre en Mailjet, su asunto y la lista a la que se envió. Haz clic en una campaña para ver su detalle: embudo, respuesta hora a hora, clics por enlace y vista previa del correo. Haz clic en el título de una columna para ordenar; por ejemplo, ordena por "Apertura" para ver qué asuntos funcionaron mejor. Un rebote de 5% o más aparece en rojo: indica una lista con muchas direcciones malas que conviene depurar. Ojo con las campañas pequeñas (pocas decenas de correos): sus porcentajes cambian mucho con una sola persona.
             </flux:text>
         </div>
 

@@ -52,6 +52,12 @@ class MailjetService implements DataSourceInterface
     /** Solo se piden clics por enlace de las campañas enviadas en estos últimos días. */
     private const ENLACES_DIAS = 90;
 
+    /** Detalle de campaña: horas de evolución por hora tras el envío (Mailjet admite ~4 días como máximo). */
+    private const HORAS_DETALLE = 72;
+
+    /** Detalle de campaña: días de evolución diaria tras el envío. */
+    private const DIAS_DETALLE = 30;
+
     /** Peticiones concurrentes por lote al pedir los clics por enlace. */
     private const LOTE_ENLACES = 10;
 
@@ -231,6 +237,73 @@ class MailjetService implements DataSourceInterface
         }
 
         return $listas;
+    }
+
+    /**
+     * Detalle de UNA campaña, para Mailjet/Campana (se pide al abrirla, no en
+     * el refresh: serían varias llamadas por cada una de cientos de campañas).
+     * Cada parte es independiente: si una falla queda vacía con su motivo en
+     * `avisos`, sin tumbar el resto.
+     *
+     * Evolución en el tiempo con `statcounters` (CounterTiming=Event: cuenta
+     * cada apertura/clic en la hora o día en que OCURRIÓ, no en el del envío).
+     * Se usan `MessageOpenedCount`/`MessageClickedCount` (personas únicas: la
+     * primera apertura de cada una), no los `Event*` que suman repeticiones.
+     * Límites verificados en vivo: por hora Mailjet acepta ventanas de hasta
+     * ~4 días (se piden las primeras HORAS_DETALLE), por día hasta 90; y para
+     * campañas viejas ya no guarda la serie (devuelve vacío).
+     *
+     * @return array{remitente: ?string, web_url: ?string, html: ?string, por_hora: list<array<string, mixed>>, por_dia: list<array<string, mixed>>, enlaces: list<array<string, mixed>>, avisos: array<string, string>}
+     */
+    public function getCampaignDetail(string $campaignId): array
+    {
+        $avisos = [];
+        $campana = $this->request()->get(self::BASE_URL."campaign/{$campaignId}")->throw()->json('Data.0', []);
+        $envio = filled($campana['SendStartAt'] ?? null) ? Carbon::parse($campana['SendStartAt'])->startOfHour() : null;
+        $borrador = (string) ($campana['NewsLetterID'] ?? '');
+
+        $serie = function (string $resolucion, int $horas) use ($campaignId, $envio): array {
+            if ($envio === null) {
+                return [];
+            }
+
+            return collect($this->getAll('statcounters', [
+                'CounterSource' => 'Campaign', 'CounterTiming' => 'Event', 'CounterResolution' => $resolucion,
+                'SourceId' => $campaignId,
+                'FromTS' => $envio->toIso8601String(),
+                'ToTS' => $envio->copy()->addHours($horas)->toIso8601String(),
+            ]))->map(fn (array $f) => [
+                'momento' => Carbon::parse($f['Timeslice'])->setTimezone(self::ZONA)->format('Y-m-d H:i'),
+                'abiertos' => (int) ($f['MessageOpenedCount'] ?? 0),
+                'clics' => (int) ($f['MessageClickedCount'] ?? 0),
+            ])->sortBy('momento')->values()->all();
+        };
+
+        $draft = $this->safe('borrador', $avisos, fn () => $borrador === ''
+            ? []
+            : (array) $this->request()->get(self::BASE_URL."campaigndraft/{$borrador}")->throw()->json('Data.0', []));
+
+        $contenido = $this->safe('contenido', $avisos, fn () => $borrador === ''
+            ? []
+            : (array) $this->request()->get(self::BASE_URL."campaigndraft/{$borrador}/detailcontent")->throw()->json('Data.0', []));
+
+        return [
+            'remitente' => $campana['FromName'] ?? ($draft['SenderName'] ?? null),
+            // Solo http(s): se pinta como enlace en la UI.
+            'web_url' => preg_match('#^https?://#i', (string) ($draft['Url'] ?? '')) ? (string) $draft['Url'] : null,
+            'html' => filled($contenido['Html-part'] ?? null) ? (string) $contenido['Html-part'] : null,
+            'por_hora' => $this->safe('por_hora', $avisos, fn () => $serie('Hour', self::HORAS_DETALLE)),
+            'por_dia' => $this->safe('por_dia', $avisos, fn () => $serie('Day', self::DIAS_DETALLE * 24)),
+            'enlaces' => $this->safe('enlaces', $avisos, fn () => collect(
+                $this->request()->get(self::BASE_URL.'statistics/link-click', ['CampaignId' => $campaignId])->throw()->json('Data', [])
+            )->map(fn (array $f) => [
+                'url' => (string) ($f['URL'] ?? ''),
+                'posicion' => (int) ($f['PositionIndex'] ?? 0),
+                'clics_unicos' => (int) ($f['ClickedMessagesCount'] ?? 0),
+                'clics_totales' => (int) ($f['ClickedEventsCount'] ?? 0),
+            ])->sortByDesc('clics_unicos')->values()->all()),
+            'avisos' => $avisos,
+        ];
     }
 
     /**
