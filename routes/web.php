@@ -1,5 +1,7 @@
 <?php
 
+use App\Livewire\Dashboard\Afiliacion\Afiliados;
+use App\Livewire\Dashboard\Afiliacion\Asociados;
 use App\Livewire\Dashboard\Cola\Index as ColaIndex;
 use App\Livewire\Dashboard\Credenciales\Index as CredencialesIndex;
 use App\Livewire\Dashboard\Facebook\Campanas as FacebookCampanas;
@@ -43,6 +45,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('ventas/vendedores', Vendedores::class)->name('ventas.vendedores');
     Route::get('ventas/pagos-acoficum', PagosAcoficum::class)->name('ventas.pagos-acoficum');
     Route::get('ventas/cruce-pagos', CrucePagos::class)->name('ventas.cruce-pagos');
+    // Análisis del formulario de afiliación de acoficum.org (solo agregados, sin datos personales).
+    Route::get('acoficum/afiliados', Afiliados::class)->name('acoficum.afiliados');
+    Route::get('acoficum/asociados', Asociados::class)->name('acoficum.asociados');
     // Proderi: mismos componentes que Acoficum; el default `source` de la ruta
     // decide qué fuente (y por tanto qué snapshots) leen.
     Route::get('proderi/facebook/resumen', FacebookResumen::class)->defaults('source', 'facebook_proderi')->name('proderi.facebook.resumen');

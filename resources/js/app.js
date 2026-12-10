@@ -1,5 +1,6 @@
 import './charts/chart-factory';
 import './charts/datalabels';
+import './charts/reportes';
 import './notifications';
 
 // El mapa del mundo (países + librería de geometría) pesa bastante más que el resto de los
