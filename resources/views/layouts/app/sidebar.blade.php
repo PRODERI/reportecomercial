@@ -21,7 +21,7 @@
                      Cada fuente sigue apareciendo solo si está activa en
                      config/sources.php (env SOURCE_*_ENABLED). --}}
                 @if (config('sources.facebook_ads.enabled') || config('sources.ga4.enabled') || config('sources.mailjet.enabled') || config('sources.crm_acoficum.enabled') || config('sources.pagos_acoficum.enabled'))
-                    <x-sidebar-accordion key="grupo-acoficum" :label="__('Acoficum')" :active="request()->routeIs('facebook.*', 'ga4.*', 'mailjet.*', 'ventas.rendimiento-comercial', 'ventas.vendedores', 'ventas.pagos-acoficum', 'ventas.cruce-pagos')">
+                    <x-sidebar-accordion key="grupo-acoficum" :label="__('Acoficum')" :active="request()->routeIs('facebook.*', 'ga4.*', 'mailjet.*', 'ventas.rendimiento-comercial', 'ventas.vendedores', 'ventas.pagos-acoficum', 'ventas.cruce-pagos', 'acoficum.afiliados', 'acoficum.asociados')">
                         @if (config('sources.facebook_ads.enabled'))
                             <x-sidebar-accordion inner key="acoficum-facebook" :label="__('Facebook')" :active="request()->routeIs('facebook.*')">
                                 <flux:sidebar.group class="grid">
@@ -86,6 +86,19 @@
                                 </flux:sidebar.group>
                             </x-sidebar-accordion>
                         @endif
+
+                        <x-sidebar-accordion inner key="acoficum-afiliacion" :label="__('Afiliación')" :active="request()->routeIs('acoficum.afiliados', 'acoficum.asociados')">
+                            <flux:sidebar.group class="grid">
+                                <flux:sidebar.item :href="route('acoficum.afiliados')" :current="request()->routeIs('acoficum.afiliados')" wire:navigate>
+                                    {{ __('Afiliados') }}
+                                </flux:sidebar.item>
+                                @if (config('sources.pagos_acoficum.enabled'))
+                                    <flux:sidebar.item :href="route('acoficum.asociados')" :current="request()->routeIs('acoficum.asociados')" wire:navigate>
+                                        {{ __('Asociados') }}
+                                    </flux:sidebar.item>
+                                @endif
+                            </flux:sidebar.group>
+                        </x-sidebar-accordion>
                     </x-sidebar-accordion>
                 @endif
 
