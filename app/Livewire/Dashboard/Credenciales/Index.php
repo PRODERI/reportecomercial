@@ -313,6 +313,7 @@ class Index extends Component
         $porCampo = [
             'crm_acoficum.base_url' => ['nullable', 'url'],
             'crm_acoficum.token' => ['nullable', 'string', 'min:20'],
+            'crm_acoficum.leads_token' => ['nullable', 'string', 'min:20'],
             'crm_acoficum.currency' => ['nullable', 'string', 'size:3', 'alpha'],
             'crm_proderi.base_url' => ['nullable', 'url'],
             'crm_proderi.token' => ['nullable', 'string', 'min:20'],

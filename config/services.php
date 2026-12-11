@@ -38,6 +38,7 @@ return [
     'crm_acoficum' => [
         'base_url' => env('CRM_ACOFICUM_BASE_URL'),
         'token' => env('CRM_ACOFICUM_API_TOKEN'),
+        'leads_token' => env('CRM_ACOFICUM_LEADS_TOKEN'),
         'currency' => env('CRM_ACOFICUM_CURRENCY', 'COP'),
     ],
 

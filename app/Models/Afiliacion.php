@@ -24,6 +24,7 @@ class Afiliacion extends Model
         'enviado_at' => 'datetime',
         'ultimo_envio_at' => 'datetime',
         'envios' => 'integer',
+        'crm_lead_at' => 'datetime',
         'payload' => 'array',
     ];
 }

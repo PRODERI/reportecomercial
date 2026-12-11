@@ -42,6 +42,7 @@ class SecretMasker
         return [
             SourceCredentials::get('facebook_ads.system_user_token'),
             SourceCredentials::get('crm_acoficum.token'),
+            SourceCredentials::get('crm_acoficum.leads_token'),
             SourceCredentials::get('crm_proderi.token'),
             SourceCredentials::get('pagos_acoficum.token'),
             SourceCredentials::get('facebook_proderi.system_user_token'),

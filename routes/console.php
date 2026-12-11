@@ -12,3 +12,4 @@ Artisan::command('inspire', function () {
 // Requiere la entrada de cron única en el servidor:
 // * * * * * php artisan schedule:run >> /dev/null 2>&1
 Schedule::command('sources:refresh')->dailyAt('06:00');
+Schedule::command('backup:run --only-db')->dailyAt('19:00');

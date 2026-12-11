@@ -48,6 +48,11 @@ class SourceCredentials
                 'type' => 'secret',
                 'hint' => 'Se emite en la instalación de Krayin con `php artisan crm:api-token <email>`. Debe tener la habilidad reports:read.',
             ],
+            'leads_token' => [
+                'label' => 'Token para crear leads (API v1)',
+                'type' => 'secret',
+                'hint' => 'Token Bearer de la API de Krayin (/api/v1/leads) con el que se crea un lead por cada afiliado nuevo del formulario de acoficum.org.',
+            ],
             'currency' => [
                 'label' => 'Moneda',
                 'type' => 'text',

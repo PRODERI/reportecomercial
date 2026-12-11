@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Webhooks;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\CrearLeadAfiliacionJob;
 use App\Support\GravityFormsAfiliacion;
 use App\Support\RegistroAfiliacion;
 use Illuminate\Http\JsonResponse;
@@ -11,7 +12,9 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Recibe cada envío del formulario de afiliación de acoficum.org desde el
- * add-on Webhooks de Gravity Forms. Reemplaza el flujo de Power Automate.
+ * add-on Webhooks de Gravity Forms. Reemplaza el flujo de Power Automate:
+ * guarda el envío y, si la persona es nueva, crea su lead en el CRM. Los
+ * correos (bienvenida y aviso interno) los envía Gravity Forms.
  */
 class AfiliacionWebhookController extends Controller
 {
@@ -44,6 +47,10 @@ class AfiliacionWebhookController extends Controller
             'nueva' => $nueva,
             'envios' => $afiliacion->envios,
         ]);
+
+        if ($nueva) {
+            CrearLeadAfiliacionJob::dispatch($afiliacion->id);
+        }
 
         return response()->json(['id' => $afiliacion->id, 'nueva' => $nueva], $nueva ? 201 : 200);
     }
