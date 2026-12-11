@@ -26,6 +26,20 @@ return [
         '24' => 'foto_url',
     ],
 
+    // Lead que se crea en el CRM de ACOFICUM (Krayin, POST /api/v1/leads) por
+    // cada afiliado nuevo. URL base y token: SourceCredentials
+    // (crm_acoficum.base_url y crm_acoficum.leads_token). Los ids son los que
+    // usaba el flujo de Power Automate.
+    'crm' => [
+        'activo' => (bool) env('AFILIACIONES_CRM_ACTIVO', true),
+        'titulo' => env('AFILIACIONES_CRM_TITULO', 'Nuevo Registrado'),
+        'lead_source_id' => (int) env('AFILIACIONES_CRM_SOURCE_ID', 5),
+        'lead_type_id' => (int) env('AFILIACIONES_CRM_TYPE_ID', 1),
+        'lead_pipeline_stage_id' => (int) env('AFILIACIONES_CRM_STAGE_ID', 12),
+        // Vendedor asignado; vacío = el CRM decide.
+        'user_id' => env('AFILIACIONES_CRM_USER_ID') ? (int) env('AFILIACIONES_CRM_USER_ID') : null,
+    ],
+
     // Asociados = clientes del Portal de Pagos con al menos un pago aprobado de
     // la membresía. Es el único producto de tipo suscripción del portal
     // ("MEMBRESIA ASOCIADO ACOFICUM"); si se crea otro, filtrar también por nombre.
