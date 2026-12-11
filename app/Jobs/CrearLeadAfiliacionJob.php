@@ -20,7 +20,8 @@ use RuntimeException;
  * afiliado nuevo del formulario de acoficum.org. Reemplaza el paso HTTP del
  * flujo de Power Automate, con el mismo cuerpo.
  *
- * Se crea una sola vez por persona: `crm_lead_at` marca que ya se hizo, así
+ * Los leads se reparten por turnos entre los vendedores configurados
+ * (afiliaciones.crm.vendedores). Se crea una sola vez por persona: `crm_lead_at` marca que ya se hizo, así
  * que un reintento del trabajo o un segundo envío del formulario no duplican
  * el lead. Si el CRM no responde se reintenta; si rechaza los datos (4xx) se
  * registra y no se insiste, porque reintentar daría el mismo error.
@@ -58,11 +59,13 @@ class CrearLeadAfiliacionJob implements ShouldQueue
             return;
         }
 
+        $vendedor = self::siguienteVendedor();
+
         try {
             $respuesta = Http::withToken($token)
                 ->acceptJson()
                 ->timeout(30)
-                ->post("{$baseUrl}/api/v1/leads", self::cuerpo($afiliacion));
+                ->post("{$baseUrl}/api/v1/leads", self::cuerpo($afiliacion, $vendedor));
         } catch (\Throwable $e) {
             throw new RuntimeException(SecretMasker::mask($e->getMessage()));
         }
@@ -71,9 +74,10 @@ class CrearLeadAfiliacionJob implements ShouldQueue
             DB::table('afiliaciones')->where('id', $afiliacion->id)->update([
                 'crm_lead_id' => (string) ($respuesta->json('data.id') ?? $respuesta->json('id') ?? ''),
                 'crm_lead_at' => now(),
+                'crm_user_id' => $vendedor,
             ]);
 
-            Log::info('Lead de afiliación creado en el CRM.', ['id' => $afiliacion->id, 'lead' => $respuesta->json('data.id')]);
+            Log::info('Lead de afiliación creado en el CRM.', ['id' => $afiliacion->id, 'lead' => $respuesta->json('data.id'), 'vendedor' => $vendedor]);
 
             return;
         }
@@ -98,7 +102,7 @@ class CrearLeadAfiliacionJob implements ShouldQueue
     }
 
     /** @return array<string, mixed> */
-    public static function cuerpo(Afiliacion $afiliacion): array
+    public static function cuerpo(Afiliacion $afiliacion, ?int $vendedor = null): array
     {
         $crm = config('afiliaciones.crm');
 
@@ -116,11 +120,32 @@ class CrearLeadAfiliacionJob implements ShouldQueue
             'title' => $crm['titulo'],
             'lead_source_id' => $crm['lead_source_id'],
             'lead_type_id' => $crm['lead_type_id'],
-            'user_id' => $crm['user_id'],
+            'user_id' => $vendedor,
             'lead_pipeline_stage_id' => $crm['lead_pipeline_stage_id'],
             'description' => $afiliacion->observaciones ?? '',
             'person' => $persona,
         ], fn ($valor) => $valor !== null);
+    }
+
+    /**
+     * Reparto por turnos: el vendedor configurado con menos leads de
+     * afiliación asignados; en empate, el primero de la lista.
+     */
+    public static function siguienteVendedor(): ?int
+    {
+        $vendedores = config('afiliaciones.crm.vendedores', []);
+
+        if ($vendedores === []) {
+            return null;
+        }
+
+        $asignados = Afiliacion::query()
+            ->whereIn('crm_user_id', $vendedores)
+            ->selectRaw('crm_user_id, count(*) as total')
+            ->groupBy('crm_user_id')
+            ->pluck('total', 'crm_user_id');
+
+        return collect($vendedores)->sortBy(fn (int $id, int $orden) => [(int) ($asignados[$id] ?? 0), $orden])->first();
     }
 
     /**
