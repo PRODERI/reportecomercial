@@ -11,7 +11,7 @@ beforeEach(function () {
         'afiliaciones.webhook_token' => 'secreto-de-prueba',
         'services.crm_acoficum.base_url' => 'https://crm.ejemplo.test/',
         'services.crm_acoficum.leads_token' => 'token-de-leads-de-prueba-123',
-        'afiliaciones.crm.user_id' => 7,
+        'afiliaciones.crm.vendedores' => [7, 9],
     ]);
 });
 
@@ -64,7 +64,7 @@ it('crea el lead en el CRM con el mismo cuerpo que usaba Power Automate', functi
     });
 
     $a = Afiliacion::sole();
-    expect($a->crm_lead_id)->toBe('555')->and($a->crm_lead_at)->not->toBeNull();
+    expect($a->crm_lead_id)->toBe('555')->and($a->crm_lead_at)->not->toBeNull()->and($a->crm_user_id)->toBe(7);
 });
 
 it('no crea otro lead cuando la misma persona vuelve a enviar el formulario', function () {
@@ -106,7 +106,7 @@ it('no llama al CRM si falta el token', function () {
 });
 
 it('omite el vendedor si no está configurado', function () {
-    config(['afiliaciones.crm.user_id' => null]);
+    config(['afiliaciones.crm.vendedores' => []]);
     Http::fake(['crm.ejemplo.test/*' => Http::response(['data' => ['id' => 1]], 201)]);
 
     postLead(envioLead())->assertCreated();
@@ -130,6 +130,36 @@ it('lanza para reintentar cuando el CRM falla', function () {
 
     expect(fn () => (new CrearLeadAfiliacionJob(Afiliacion::sole()->id))->handle())
         ->toThrow(RuntimeException::class, '503');
+});
+
+it('reparte los leads por turnos entre los vendedores', function () {
+    Http::fake(['crm.ejemplo.test/*' => Http::response(['data' => ['id' => 1]], 201)]);
+
+    foreach (range(1, 5) as $i) {
+        postLead(envioLead(['id' => (string) (9100 + $i), '3' => "10203040{$i}", '16' => "persona{$i}@ejemplo.test"]))->assertCreated();
+    }
+
+    $asignados = [];
+    Http::assertSent(function (Request $request) use (&$asignados) {
+        $asignados[] = $request->data()['user_id'];
+
+        return true;
+    });
+
+    expect($asignados)->toBe([7, 9, 7, 9, 7])
+        ->and(Afiliacion::where('crm_user_id', 7)->count())->toBe(3)
+        ->and(Afiliacion::where('crm_user_id', 9)->count())->toBe(2);
+});
+
+it('equilibra cuando se agrega un vendedor nuevo', function () {
+    Http::fake(['crm.ejemplo.test/*' => Http::response(['data' => ['id' => 1]], 201)]);
+    config(['afiliaciones.crm.vendedores' => [7]]);
+    postLead(envioLead(['id' => '9201', '3' => '111111111', '16' => 'a@ejemplo.test']))->assertCreated();
+    postLead(envioLead(['id' => '9202', '3' => '222222222', '16' => 'b@ejemplo.test']))->assertCreated();
+
+    config(['afiliaciones.crm.vendedores' => [7, 9]]);
+
+    expect(CrearLeadAfiliacionJob::siguienteVendedor())->toBe(9);
 });
 
 it('pone el indicativo según el país', function (?string $telefono, ?string $pais, ?string $esperado) {

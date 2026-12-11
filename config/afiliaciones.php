@@ -36,8 +36,10 @@ return [
         'lead_source_id' => (int) env('AFILIACIONES_CRM_SOURCE_ID', 5),
         'lead_type_id' => (int) env('AFILIACIONES_CRM_TYPE_ID', 1),
         'lead_pipeline_stage_id' => (int) env('AFILIACIONES_CRM_STAGE_ID', 12),
-        // Vendedor asignado; vacío = el CRM decide.
-        'user_id' => env('AFILIACIONES_CRM_USER_ID') ? (int) env('AFILIACIONES_CRM_USER_ID') : null,
+        // Ids de usuario (en el CRM) de los vendedores que reciben los leads,
+        // separados por coma. Se reparten por turnos: cada lead va al que
+        // lleva menos. Vacío = el lead queda sin asignar.
+        'vendedores' => array_values(array_map('intval', array_filter(array_map('trim', explode(',', (string) env('AFILIACIONES_CRM_VENDEDORES', '')))))),
     ],
 
     // Asociados = clientes del Portal de Pagos con al menos un pago aprobado de
